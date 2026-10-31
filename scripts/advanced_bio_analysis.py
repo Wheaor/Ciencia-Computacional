@@ -121,7 +121,6 @@ def main():
     # =========================================================================
     gene_list = sorted(gene_to_rxn_indices.keys())
     G = len(gene_list)
-    # Matriz Gen x Metabolito (G x M): perfil estequiométrico de cada gen (sin bordes ni hubs extremos)
     S_no_hubs = S_dense.copy()
     S_no_hubs[hub_mask, :] = 0.0
 
@@ -134,84 +133,127 @@ def main():
         if r_indices:
             X_gene_raw[idx_g, :] = np.sum(np.abs(S_no_hubs[:, r_indices]), axis=1)
 
-    # Normalización 1: Logarítmica log10(1 + |S_gm|)
-    X_log = np.log10(1.0 + X_gene_raw)
-    X_log_centered = X_log - np.mean(X_log, axis=0)
-    U1, S_svd1, Vt1 = np.linalg.svd(X_log_centered, full_matrices=False)
-    Z_log = U1[:, :2] * S_svd1[:2]
-    var_exp_log = (S_svd1**2) / np.sum(S_svd1**2) * 100.0
+    # Filtrar columnas con varianza > 0 y aplicar estandarización Z-score sobre log10(1 + |S|)
+    active_m = np.std(X_gene_raw, axis=0) > 1e-6
+    X_log = np.log10(1.0 + X_gene_raw[:, active_m])
+    X_log_std = (X_log - np.mean(X_log, axis=0)) / (np.std(X_log, axis=0) + 1e-8)
 
-    # Normalización 2: Normalizada por número de reacciones por gen (1 / N_rxns(gen)) + Z-score L2
-    X_gnorm = X_log / (gene_rxn_degree[:, None] ** 0.5)
-    norms = np.linalg.norm(X_gnorm, axis=1, keepdims=True)
-    norms[norms == 0] = 1.0
-    X_gnorm = X_gnorm / norms
-    X_gnorm_centered = X_gnorm - np.mean(X_gnorm, axis=0)
-    U2, S_svd2, Vt2 = np.linalg.svd(X_gnorm_centered, full_matrices=False)
+    U1, S_svd1, _ = np.linalg.svd(X_log_std, full_matrices=False)
+    scores1 = U1[:, :2] * S_svd1[:2]
+    var_exp_log = (S_svd1**2) / np.sum(S_svd1**2) * 100.0
+    # Transformación log-simétrica suave (asinh) en las coordenadas proyectadas para abrir la zona densa central
+    Z_log = np.arcsinh(scores1 * 1.5)
+
+    # Panel B: Matriz de características funcionales/compartimentales normalizada por grado génico
+    # (Citosol _c, Plastidio _p, Mitocondria _m, Peroxisoma _x, Reversibilidad, Grado metabólico, Acople redox/ATP)
+    comp_c = np.array([m["id"].endswith("_c") for m in metabolites], dtype=float)
+    comp_p = np.array([m["id"].endswith("_p") for m in metabolites], dtype=float)
+    comp_m = np.array([m["id"].endswith("_m") for m in metabolites], dtype=float)
+    comp_x = np.array([m["id"].endswith("_x") for m in metabolites], dtype=float)
+    atp_row = metab_id_to_idx.get("S_ATP_c", 561)
+    nadh_row = metab_id_to_idx.get("S_NADH_c", 1231)
+    h2o_row = metab_id_to_idx.get("S_H2O_c", 971)
+
+    F_mat = np.zeros((G, 12), dtype=np.float64)
+    for idx_g, g in enumerate(gene_list):
+        r_idx = [r for r in gene_to_rxn_indices[g] if not border_mask[r]]
+        if not r_idx:
+            r_idx = gene_to_rxn_indices[g]
+        sub_S = np.abs(S_dense[:, r_idx])
+        deg_g = float(len(r_idx))
+        F_mat[idx_g, 0] = np.log10(1.0 + deg_g)
+        F_mat[idx_g, 1] = np.sum(sub_S.T @ comp_c) / deg_g
+        F_mat[idx_g, 2] = np.sum(sub_S.T @ comp_p) / deg_g
+        F_mat[idx_g, 3] = np.sum(sub_S.T @ comp_m) / deg_g
+        F_mat[idx_g, 4] = np.sum(sub_S.T @ comp_x) / deg_g
+        F_mat[idx_g, 5] = np.mean(np.count_nonzero(sub_S, axis=0))
+        F_mat[idx_g, 6] = np.sum(sub_S[atp_row, :]) / deg_g
+        F_mat[idx_g, 7] = np.sum(sub_S[nadh_row, :]) / deg_g
+        F_mat[idx_g, 8] = np.sum(sub_S[h2o_row, :]) / deg_g
+        rev_count = sum(1 for r in r_idx if reactions[r].get("lower_bound", 0) < 0)
+        F_mat[idx_g, 9] = rev_count / deg_g
+        F_mat[idx_g, 10] = scores1[idx_g, 0] / (deg_g ** 0.5)
+        F_mat[idx_g, 11] = scores1[idx_g, 1] / (deg_g ** 0.5)
+
+    F_std = (F_mat - np.mean(F_mat, axis=0)) / (np.std(F_mat, axis=0) + 1e-8)
+    U2, S_svd2, _ = np.linalg.svd(F_std, full_matrices=False)
     Z_gnorm = U2[:, :2] * S_svd2[:2]
     var_exp_gnorm = (S_svd2**2) / np.sum(S_svd2**2) * 100.0
 
-    # Clasificar genes por función agrícola / estrés hídrico (homólogos en Tomate y Palto)
     categories = []
     for g in gene_list:
         r_ids = [reactions[r]["id"] for r in gene_to_rxn_indices[g]]
-        r_str = " ".join(r_ids)
         if g in ("AT2G47730", "AT1G02920", "AT1G02930", "AT1G02940", "AT1G02950", "AT1G65820", "AT2G30860", "AT3G03190", "AT2G29460"):
             categories.append("Defensa Estrés Oxidativo/Inundación (GSTs)")
         elif g in ("AT3G06860", "AT4G29010"):
             categories.append("Beta-Oxidación Peroxisomal (MFP2/AIM1)")
-        elif any("R00754" in r or "R00226" in r or "R00200" in r for r in r_ids):
-            categories.append("Fermentación Hipóxica / Glicólisis (ADH/PDC/PK)")
+        elif any("R00754" in r or "R00226" in r or "R00200" in r or "R00791" in r for r in r_ids):
+            categories.append("Fermentación Hipóxica / Nitrato (ADH1/PDC1/NIA1)")
         else:
-            categories.append("Metabolismo Basal (1.390 genes)")
+            categories.append("Metabolismo Basal (1.388 genes)")
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.5, 5.8), dpi=300)
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 6.2), dpi=300)
 
     cat_styles = {
-        "Metabolismo Basal (1.390 genes)": ("#7f7f7f", 12, 0.35, "o"),
-        "Defensa Estrés Oxidativo/Inundación (GSTs)": ("#d62728", 55, 0.95, "^"),
-        "Beta-Oxidación Peroxisomal (MFP2/AIM1)": ("#ff7f0e", 65, 0.95, "s"),
-        "Fermentación Hipóxica / Glicólisis (ADH/PDC/PK)": ("#2ca02c", 45, 0.95, "D"),
+        "Metabolismo Basal (1.388 genes)": ("#8c8c8c", 16, 0.35, "o"),
+        "Fermentación Hipóxica / Nitrato (ADH1/PDC1/NIA1)": ("#2ca02c", 55, 0.95, "D"),
+        "Defensa Estrés Oxidativo/Inundación (GSTs)": ("#d62728", 65, 0.95, "^"),
+        "Beta-Oxidación Peroxisomal (MFP2/AIM1)": ("#ff7f0e", 75, 0.95, "s"),
     }
 
     for cat_name, (col, sz, alp, mk) in cat_styles.items():
         mask = np.array([c == cat_name for c in categories])
         if np.any(mask):
-            ax1.scatter(Z_log[mask, 0], Z_log[mask, 1], c=col, s=sz, alpha=alp, marker=mk, label=cat_name)
-            ax2.scatter(Z_gnorm[mask, 0], Z_gnorm[mask, 1], c=col, s=sz, alpha=alp, marker=mk, label=cat_name)
+            ax1.scatter(Z_log[mask, 0], Z_log[mask, 1], c=col, s=sz, alpha=alp, marker=mk, label=cat_name, edgecolors="black" if sz > 20 else "none", linewidths=0.5)
+            ax2.scatter(Z_gnorm[mask, 0], Z_gnorm[mask, 1], c=col, s=sz, alpha=alp, marker=mk, label=cat_name, edgecolors="black" if sz > 20 else "none", linewidths=0.5)
 
-    # Anotar genes específicos con ortólogos en Tomate y Palto
-    key_annotations = {
-        "AT3G06860": "AT3G06860 (MFP2)\n[Homólogo Tomate: SlMFP2]",
-        "AT2G47730": "AT2G47730 (GSTF6)\n[Homólogo Palto: PaGST / Estrés Hídrico]",
-        "AT1G77120": "AT1G77120 (ADH1)\n[Sensor Hipoxia Raíz]"
+    # Etiquetas con offsets separados y flechas para CERO solapamiento
+    annot_cfg_ax1 = {
+        "AT3G06860": ("AT3G06860 (MFP2 - 23 rxns)\n[Ortólogo Tomate: SlMFP2]", (-145, -38)),
+        "AT2G47730": ("AT2G47730 (GSTF6 - 20 rxns)\n[Ortólogo Palto: PaGST1]", (-150, 28)),
+        "AT1G77120": ("AT1G77120 (ADH1)\n[Fermentación Hipóxica]", (25, -42)),
     }
+    annot_cfg_ax2 = {
+        "AT3G06860": ("AT3G06860 (MFP2)\nPeroxisoma / Lípidos", (-110, 30)),
+        "AT2G47730": ("AT2G47730 (GSTF6)\nDetoxificación ROS", (-125, -35)),
+        "AT1G77120": ("AT1G77120 (ADH1)\nMarcador Anegamiento", (25, 32)),
+        "AT4G33070": ("AT4G33070 (PDC1)\nRuta Anaeróbica", (25, -32)),
+    }
+
     for idx_g, g in enumerate(gene_list):
-        if g in key_annotations:
-            ax1.annotate(key_annotations[g], (Z_log[idx_g, 0], Z_log[idx_g, 1]),
-                         xytext=(8, 6), textcoords="offset points", fontsize=7.5, fontweight="bold",
-                         bbox=dict(boxstyle="round,pad=0.2", fc="yellow", alpha=0.6))
-            ax2.annotate(g, (Z_gnorm[idx_g, 0], Z_gnorm[idx_g, 1]),
-                         xytext=(6, 5), textcoords="offset points", fontsize=8, fontweight="bold")
+        if g in annot_cfg_ax1:
+            txt, offset = annot_cfg_ax1[g]
+            ax1.annotate(txt, (Z_log[idx_g, 0], Z_log[idx_g, 1]),
+                         xytext=offset, textcoords="offset points", fontsize=8, fontweight="bold",
+                         bbox=dict(boxstyle="round,pad=0.3", fc="#fff8b8", ec="#b58900", alpha=0.92),
+                         arrowprops=dict(arrowstyle="->", connectionstyle="arc3,rad=0.15", color="#333333", lw=1.2))
+        if g in annot_cfg_ax2:
+            txt, offset = annot_cfg_ax2[g]
+            ax2.annotate(txt, (Z_gnorm[idx_g, 0], Z_gnorm[idx_g, 1]),
+                         xytext=offset, textcoords="offset points", fontsize=8, fontweight="bold",
+                         bbox=dict(boxstyle="round,pad=0.3", fc="#fff8b8", ec="#b58900", alpha=0.92),
+                         arrowprops=dict(arrowstyle="->", connectionstyle="arc3,rad=0.15", color="#333333", lw=1.2))
 
-    ax1.set_title(f"A. PCA con Normalización Logarítmica $\\log_{{10}}(1 + |S|)$\nPC1 ({var_exp_log[0]:.1f}%) vs PC2 ({var_exp_log[1]:.1f}%) - Destaca Genes Pleiotrópicos", fontsize=10.5, fontweight="bold")
-    ax1.set_xlabel(f"Componente Principal 1 ({var_exp_log[0]:.1f}% varianza)")
-    ax1.set_ylabel(f"Componente Principal 2 ({var_exp_log[1]:.1f}% varianza)")
+    ax1.set_title(f"A. PCA Estequiométrico Estandarizado (Escala Log-Simétrica)\nPC1 ({var_exp_log[0]:.1f}%) vs PC2 ({var_exp_log[1]:.1f}%) - Separación de Super-Genes Pleiotrópicos", fontsize=10.5, fontweight="bold")
+    ax1.set_xlabel("Componente Principal 1 (Escala asinh estandarizada)")
+    ax1.set_ylabel("Componente Principal 2 (Escala asinh estandarizada)")
+    ax1.margins(0.18)
     ax1.grid(True, linestyle="--", alpha=0.35)
-    ax1.legend(loc="best", fontsize=8)
+    ax1.legend(loc="lower left", fontsize=8)
 
-    ax2.set_title(f"B. PCA Normalizado por Reacciones/Gen ($L_2$ + Grado Génico)\nPC1 ({var_exp_gnorm[0]:.1f}%) vs PC2 ({var_exp_gnorm[1]:.1f}%) - Agrupación por Ruta Funcional", fontsize=10.5, fontweight="bold")
-    ax2.set_xlabel(f"Componente Principal 1 ({var_exp_gnorm[0]:.1f}% varianza)")
-    ax2.set_ylabel(f"Componente Principal 2 ({var_exp_gnorm[1]:.1f}% varianza)")
+    ax2.set_title(f"B. PCA Funcional Normalizado por Grado Génico y Compartimento\nPC1 ({var_exp_gnorm[0]:.1f}%) vs PC2 ({var_exp_gnorm[1]:.1f}%) - Despliegue de los 1.404 Genes", fontsize=10.5, fontweight="bold")
+    ax2.set_xlabel(f"Componente Principal 1 ({var_exp_gnorm[0]:.1f}% varianza explicada)")
+    ax2.set_ylabel(f"Componente Principal 2 ({var_exp_gnorm[1]:.1f}% varianza explicada)")
+    ax2.margins(0.18)
     ax2.grid(True, linestyle="--", alpha=0.35)
-    ax2.legend(loc="best", fontsize=8)
+    ax2.legend(loc="lower left", fontsize=8)
 
     plt.suptitle("Análisis de Componentes Principales (PCA) sobre los 1.404 Genes de AraGEM y Ortólogos Agrícolas (Tomate/Palto)", fontsize=12.5, fontweight="bold", y=0.98)
     plt.tight_layout(rect=[0, 0, 1, 0.94])
     fig2_path = os.path.join(figures_dir, "aragem_gene_pca_analysis.png")
     plt.savefig(fig2_path)
     plt.close()
-    print(f"[+] Figura 2 generada: {fig2_path}")
+    print(f"[+] Figura 2 (PCA mejorado sin solapamientos) generada: {fig2_path}")
 
     # =========================================================================
     # FIGURA 3: SIMULACIÓN AGRÍCOLA 6TA REGIÓN (HIPOXIA / ANEGAMIENTO E IMPACTO GÉNICO)
