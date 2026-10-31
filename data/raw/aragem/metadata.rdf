@@ -1,0 +1,9 @@
+<rdf:RDF
+    xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+    xmlns:j.0="http://purl.org/dc/terms/">
+  <rdf:Description rdf:about="https://www.ebi.ac.uk/biomodels/MODEL1507180028.2">
+    <j.0:modified>2026-04-09T11:16:25.499Z</j.0:modified>
+    <j.0:created>2026-04-09T11:16:21.785Z</j.0:created>
+    <j.0:creator>The BioModels Team &lt;biomodels-cura@ebi.ac.uk&gt;</j.0:creator>
+  </rdf:Description>
+</rdf:RDF>

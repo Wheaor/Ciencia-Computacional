@@ -1,0 +1,12 @@
+# Ignorar entorno virtual de Python y cachés
+.venv/
+__pycache__/
+*.pyc
+
+# Ignorar binarios compilados en C (se regeneran con make)
+build/
+*.o
+solver_fba
+
+# Ignorar archivos temporales de datos binarios procesados (se regeneran con preprocess.py)
+data/processed/*.bin

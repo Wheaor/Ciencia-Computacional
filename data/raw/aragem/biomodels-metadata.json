@@ -1,0 +1,200 @@
+{
+  "name" : "deOliveiraDalMolin2010 - Genome-scale metabolic network of Arabidopsis thaliana (AraGEM)",
+  "description" : "<notes xmlns=\"http://www.sbml.org/sbml/level3/version1/core\">      <body xmlns=\"http://www.w3.org/1999/xhtml\">        <div class=\"dc:title\">deOliveiraDalMolin2010 - Genome-scalemetabolic network of Arabidopsis thaliana (AraGEM)</div><div class=\"dc:bibliographicCitation\">  <p>This model is described in the article:</p>  <div class=\"bibo:title\">    <a href=\"http://identifiers.org/pubmed/20044452\" title=\"Access to this publication\">AraGEM, a genome-scale    reconstruction of the primary metabolic network in    Arabidopsis.</a>  </div>  <div class=\"bibo:authorList\">de Oliveira Dal'Molin CG, Quek LE,  Palfreyman RW, Brumbley SM, Nielsen LK.</div>  <div class=\"bibo:Journal\">Plant Physiol. 2010 Feb; 152(2):  579-589</div>  <p>Abstract:</p>  <div class=\"bibo:abstract\">    <p>Genome-scale metabolic network models have been successfully    used to describe metabolism in a variety of microbial organisms    as well as specific mammalian cell types and organelles. This    systems-based framework enables the exploration of global    phenotypic effects of gene knockouts, gene insertion, and    up-regulation of gene expression. We have developed a    genome-scale metabolic network model (AraGEM) covering primary    metabolism for a compartmentalized plant cell based on the    Arabidopsis (Arabidopsis thaliana) genome. AraGEM is a    comprehensive literature-based, genome-scale metabolic    reconstruction that accounts for the functions of 1,419 unique    open reading frames, 1,748 metabolites, 5,253 gene-enzyme    reaction-association entries, and 1,567 unique reactions    compartmentalized into the cytoplasm, mitochondrion, plastid,    peroxisome, and vacuole. The curation process identified 75    essential reactions with respective enzyme associations not    assigned to any particular gene in the Kyoto Encyclopedia of    Genes and Genomes or AraCyc. With the addition of these    reactions, AraGEM describes a functional primary metabolism of    Arabidopsis. The reconstructed network was transformed into an    in silico metabolic flux model of plant metabolism and    validated through the simulation of plant metabolic functions    inferred from the literature. Using efficient resource    utilization as the optimality criterion, AraGEM predicted the    classical photorespiratory cycle as well as known key    differences between redox metabolism in photosynthetic and    nonphotosynthetic plant cells. AraGEM is a viable framework for    in silico functional analysis and can be used to derive new,    nontrivial hypotheses for exploring plant metabolism.</p>  </div></div><div class=\"dc:publisher\">  <p>This model is hosted on   <a href=\"http://www.ebi.ac.uk/biomodels/\">BioModels Database</a>  and identified by:   <a href=\"http://identifiers.org/biomodels.db/MODEL1507180028\">MODEL1507180028</a>.</p>  <p>To cite BioModels Database, please use:   <a href=\"http://identifiers.org/pubmed/20587024\" title=\"Latest BioModels Database publication\">BioModels Database:  An enhanced, curated and annotated resource for published  quantitative kinetic models</a>.</p></div><div class=\"dc:license\">  <p>To the extent possible under law, all copyright and related or  neighbouring rights to this encoded model have been dedicated to  the public domain worldwide. Please refer to   <a href=\"http://creativecommons.org/publicdomain/zero/1.0/\" title=\"Access to: CC0 1.0 Universal (CC0 1.0), Public Domain Dedication\">CC0  Public Domain Dedication</a> for more information.</p></div></body>    </notes>",
+  "format" : {
+    "name" : "SBML",
+    "identifier" : "SBML",
+    "version" : "L3V1"
+  },
+  "publication" : {
+    "type" : "PubMed ID",
+    "accession" : "20044452",
+    "journal" : "Plant physiology",
+    "title" : "AraGEM, a genome-scale reconstruction of the primary metabolic network in Arabidopsis.",
+    "affiliation" : "Australian Institute for Bioengineering and Nanotechnology, University of Queensland, Brisbane, Queensland 4072, Australia.",
+    "synopsis" : "Genome-scale metabolic network models have been successfully used to describe metabolism in a variety of microbial organisms as well as specific mammalian cell types and organelles. This systems-based framework enables the exploration of global phenotypic effects of gene knockouts, gene insertion, and up-regulation of gene expression. We have developed a genome-scale metabolic network model (AraGEM) covering primary metabolism for a compartmentalized plant cell based on the Arabidopsis (Arabidopsis thaliana) genome. AraGEM is a comprehensive literature-based, genome-scale metabolic reconstruction that accounts for the functions of 1,419 unique open reading frames, 1,748 metabolites, 5,253 gene-enzyme reaction-association entries, and 1,567 unique reactions compartmentalized into the cytoplasm, mitochondrion, plastid, peroxisome, and vacuole. The curation process identified 75 essential reactions with respective enzyme associations not assigned to any particular gene in the Kyoto Encyclopedia of Genes and Genomes or AraCyc. With the addition of these reactions, AraGEM describes a functional primary metabolism of Arabidopsis. The reconstructed network was transformed into an in silico metabolic flux model of plant metabolism and validated through the simulation of plant metabolic functions inferred from the literature. Using efficient resource utilization as the optimality criterion, AraGEM predicted the classical photorespiratory cycle as well as known key differences between redox metabolism in photosynthetic and nonphotosynthetic plant cells. AraGEM is a viable framework for in silico functional analysis and can be used to derive new, nontrivial hypotheses for exploring plant metabolism.",
+    "year" : 2010,
+    "month" : "2",
+    "volume" : "152",
+    "issue" : "2",
+    "pages" : "579-589",
+    "link" : "http://identifiers.org/pubmed/20044452",
+    "authors" : [
+      {
+        "name" : "Cristiana Gomes de Oliveira Dal'Molin",
+        "institution" : "Australian Institute for Bioengineering and Nanotechnology, University of Queensland, Brisbane, Queensland 4072, Australia."
+      },
+      {
+        "name" : "Lake-Ee Quek",
+        "orcid" : "0000-0002-9313-8740"
+      },
+      {
+        "name" : "Robin William Palfreyman",
+        "orcid" : "0000-0002-1088-7069"
+      },
+      {
+        "name" : "Stevens Michael Brumbley"
+      },
+      {
+        "name" : "Lars Keld Nielsen",
+        "institution" : "Australian Institute for Bioengineering and Nanotechnology (AIBN), The University of Queensland, Brisbane, QLD 4072, Australia.",
+        "orcid" : "0000-0001-8191-3511"
+      }
+    ]
+  },
+  "files" : {
+    "main" : [
+      {
+        "name" : "MODEL1507180028_url.xml",
+        "description" : "SBML L3V1 representation of deOliveiraDalMolin2010 - Genome-scale metabolic network of Arabidopsis thaliana (AraGEM)",
+        "fileSize" : "2940148",
+        "mimeType" : "application/xml",
+        "md5sum" : "4377e66ccef93229f87d104246d7a5bf",
+        "sha1sum" : "13de5fca82d4f8237d60d452b5b29aa93f5c6f29",
+        "sha256sum" : "9e12c2a75f0f915c05ff97fe71af41ff0002f0fc44c46b5fe520eb1ffa8eb1f2"
+      }
+    ],
+    "additional" : [
+      {
+        "name" : "MODEL1507180028-biopax2.owl",
+        "description" : "Auto-generated BioPAX (Level 2)",
+        "fileSize" : "3222962",
+        "mimeType" : "application/rdf+xml",
+        "md5sum" : "b2eca34edd2d090d2108248eea564263",
+        "sha1sum" : "bab0f4a6236c639aca6c0b616a14ac3137b56e9d",
+        "sha256sum" : "89a8e22e81c4e0bdad476a32eb37472d9f942dead11f83cf1aa081cf748dcfe7"
+      },
+      {
+        "name" : "MODEL1507180028-biopax3.owl",
+        "description" : "Auto-generated BioPAX (Level 3)",
+        "fileSize" : "6333106",
+        "mimeType" : "application/rdf+xml",
+        "md5sum" : "7f46804d936599b91dca74f88dc2d818",
+        "sha1sum" : "67315f50518debb6ec99e21abf25ad25ef650dc5",
+        "sha256sum" : "ba25d190e342572ad1e7dfaf1a832422769bd96ffa44785de32140ada38b5866"
+      },
+      {
+        "name" : "MODEL1507180028.m",
+        "description" : "Auto-generated Octave file",
+        "fileSize" : "764",
+        "mimeType" : "text/x-matlab",
+        "md5sum" : "d6af91a7148504d44da4db7a01f3728c",
+        "sha1sum" : "330e314878f8ab6d0127931e84aee8ebe87786bf",
+        "sha256sum" : "e95b787819100af9eb91eca6f33d2b2631fabd7e441c6fe95995f0673793a061"
+      },
+      {
+        "name" : "MODEL1507180028.pdf",
+        "description" : "Auto-generated PDF file",
+        "fileSize" : "11272069",
+        "mimeType" : "application/pdf",
+        "md5sum" : "f6f7dd337dd1447960af9c611d612ee6",
+        "sha1sum" : "c14cd33edc69a1a5d3cd66cb74d46ce0ac34fd48",
+        "sha256sum" : "850014180272132646c20a80d436da7dbdc3503dfe3ff6d33a93d21580005278"
+      },
+      {
+        "name" : "MODEL1507180028.png",
+        "description" : "Auto-generated Reaction graph (PNG)",
+        "fileSize" : "5189",
+        "mimeType" : "image/png",
+        "md5sum" : "603905e8aa4cc6ee8bbb56a895d093c8",
+        "sha1sum" : "4f5418a4d42c80db438ca0bfb758d2771630001e",
+        "sha256sum" : "d8b25e248df2e019004bf27eda2c8e7ee8575c1cae91cdd7c565e327c28250e9"
+      },
+      {
+        "name" : "MODEL1507180028.sci",
+        "description" : "Auto-generated Scilab file",
+        "fileSize" : "380",
+        "mimeType" : "text/plain",
+        "md5sum" : "d8108a67c3e1285e398b2114b832da84",
+        "sha1sum" : "bc00487f436d85a745e6147526a301ac5c861bcb",
+        "sha256sum" : "9bfaf664e0afd844d31a7c4fde08b14150ade452ff20c55ca50d8a0b7433609f"
+      },
+      {
+        "name" : "MODEL1507180028.svg",
+        "description" : "Auto-generated Reaction graph (SVG)",
+        "fileSize" : "558",
+        "mimeType" : "image/svg+xml",
+        "md5sum" : "863e7af1b2c0f046924e844fdab6e86c",
+        "sha1sum" : "0c251adbeedf33ea7768e260ddbd0c510540fa52",
+        "sha256sum" : "dc3d8fc91763f4d8ed1462a89eff6d47c0a160a49a061988babb8406afc671c8"
+      },
+      {
+        "name" : "MODEL1507180028.vcml",
+        "description" : "Auto-generated VCML file",
+        "fileSize" : "946",
+        "mimeType" : "application/xml",
+        "md5sum" : "647831471b2143f0db85ffe26e16a911",
+        "sha1sum" : "fb435983abc769053cc4c1036cf9d64026983961",
+        "sha256sum" : "31553c0e444d9b1c195c6f2142885fd5810ebd5a9fd4f893ea32813bb06c2350"
+      },
+      {
+        "name" : "MODEL1507180028.xpp",
+        "description" : "Auto-generated XPP file",
+        "fileSize" : "386",
+        "mimeType" : "text/plain",
+        "md5sum" : "89942475855d745ae153145651e91df4",
+        "sha1sum" : "774b536a1503b109db5ea4a58da986ebcf8c8095",
+        "sha256sum" : "71888c2cc21e503e7ece6d7cfe65882ee5664b3cba9802448a381e4b2e1132bb"
+      },
+      {
+        "name" : "MODEL1507180028_urn.xml",
+        "description" : "Auto-generated SBML file with URNs",
+        "fileSize" : "2940148",
+        "mimeType" : "application/xml",
+        "md5sum" : "4377e66ccef93229f87d104246d7a5bf",
+        "sha1sum" : "13de5fca82d4f8237d60d452b5b29aa93f5c6f29",
+        "sha256sum" : "9e12c2a75f0f915c05ff97fe71af41ff0002f0fc44c46b5fe520eb1ffa8eb1f2"
+      }
+    ]
+  },
+  "history" : {
+    "revisions" : [
+      {
+        "version" : 1,
+        "submitted" : 1437232989,
+        "submitter" : "Nicolas Le Novère",
+        "comment" : "Original import of MODEL1507180028.xml.origin"
+      },
+      {
+        "version" : 2,
+        "submitted" : 1438120227,
+        "submitter" : "Nicolas Le Novère",
+        "comment" : "Current version of deOliveiraDalMolin2010 - Genome-scale metabolic network of Arabidopsis thaliana (AraGEM)"
+      }
+    ]
+  },
+  "firstPublished" : 1438262621,
+  "submissionId" : "MODEL1507180028",
+  "modellingApproach" : {
+    "accession" : "MAMO_0000009",
+    "name" : "constraint-based model",
+    "resource" : "http://identifiers.org/mamo/MAMO_0000009"
+  },
+  "curationStatus" : "NON_CURATED",
+  "contributors" : {
+    "Modeller" : [
+      {
+        "name" : "Nicolas Le Novère",
+        "email" : "n.lenovere@gmail.com",
+        "affiliation" : "The Babraham Institute",
+        "external" : false
+      }
+    ]
+  },
+  "vcsIdentifier" : "aab",
+  "modelLevelAnnotations" : [
+    {
+      "qualifier" : "bqbiol:hasProperty",
+      "accession" : "MAMO_0000009",
+      "name" : "Constraint-based model",
+      "resource" : "Mathematical Modelling Ontology",
+      "uri" : "http://identifiers.org/mamo/MAMO_0000009"
+    },
+    {
+      "qualifier" : "bqmodel:is",
+      "accession" : "MODEL1507180028",
+      "resource" : "BioModels Database",
+      "uri" : "https://identifiers.org/biomodels.db/MODEL1507180028"
+    }
+  ]
+}
