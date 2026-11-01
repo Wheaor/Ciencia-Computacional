@@ -64,3 +64,20 @@
 * **Versión 2:** Ejecutaba una sola corrida ($N=1$) del Solver Simplex sobre `AraGEM`.
   * *Defecto estadístico detectado:* Entre dos ejecuciones consecutivas, el tiempo del Solver CSC varió de `472.5 ms` a `672.1 ms` por fluctuaciones de frecuencia de reloj (*Turbo Boost*) y estado de caché en WSL2.
 * **Versión 3 (Definitiva):** Evalúa secuencialmente el caso de control (`E_coli_core`, $N=30$ corridas) y el caso objetivo (`AraGEM`, $N=5$ corridas) precedidos por una ejecución de calentamiento (*warm-up* descartado), exportando medias ($\mu$) y desviaciones estándar ($\sigma$) a `results/benchmarks/simplex_benchmark.csv`.
+
+---
+
+## 4. Fase de Análisis Bioinformático, PCA y Simulación Agrícola (Incorporación de Feedback Docente)
+
+### Incidente 4.1: Inconsistencia de orientación de ejes en `aragem_spy_plot.png`
+* **Problema detectado:** En la primera versión del Spy Plot, el eje X representaba los Metabolitos ($1737$ filas) y el eje Y las Reacciones ($1601$ columnas), haciendo que las concentraciones de agua y ATP se vieran como líneas verticales, contradiciendo la convención matricial estándar utilizada en la nueva figura de preprocesamiento.
+* **Solución aplicada:** Se invirtieron las coordenadas en `aragem_spy_plot.png` (Columnas/Reacciones en X, Filas/Metabolitos en Y con eje invertido `0..1736` de arriba hacia abajo) para mantener consistencia visual absoluta en todas las láminas.
+
+### Incidente 4.2: Curva de Biomasa muerta en `0.00` durante la primera simulación de Hipoxia
+* **Problema detectado:** En el primer intento de graficar el estrés por anegamiento (`sixth_region_waterlogging_stress.png`), tanto la curva de biomasa (`BIO_L`) como la de síntesis de ATP mitocondrial dieron exactamente `0.00` en los 31 puntos evaluados.
+* **Causa raíz:** Al fijar en `0.0` las cotas de la reacción `R04937_c` (`[931]`) para evitar fuentes internas de carbono, se bloqueó inadvertidamente la única ruta de producción de D-Xilosa libre (`S_D_45_Xylose_c`), impidiendo formar el componente obligatorio `Bc5` de la ecuación de biomasa `BIO_L`.
+* **Solución aplicada:** Se restauró la factibilidad de `R04937_c`, se acotó proporcionalmente la vía de prolina (`R00135_c`) y se incorporó la cinética no-lineal de saturación de oxígeno de Michaelis-Menten ($K_m = 3.2$), obteniendo las curvas fisiológicas reales de caída respiratoria y activación compensatoria de fermentación hipóxica (`ADH1 / PDC1 / GSTF6`).
+
+### Incidente 4.3: Colapso en "L" y solapamiento de etiquetas en el primer gráfico de PCA
+* **Problema detectado:** Al proyectar mediante SVD la matriz dispersa cruda Gen $\times$ Metabolito, el 98% de los genes quedaba comprimido sobre el punto $(0,0)$ formando dos brazos ortogonales en "L", y las cajas de texto amarillas se superponían impidiendo su lectura.
+* **Solución aplicada:** Se implementó estandarización *Z-score* acoplada a escalado hiperbólico inverso ($\text{arcsinh}$) en el Panel A, y una matriz densa de 12 descriptores subcelulares/energéticos normalizados por grado génico en el Panel B, además de posicionar las etiquetas con vectores de desplazamiento independientes (`arrowprops`). Asimismo, se generó una versión específica para la presentación de avance (`aragem_gene_pca_avance.png`) que reserva el cruce explícito de ortólogos de Tomate/Palto para la sección de "Resultados Esperados y Próximos Pasos" según exige la rúbrica.
