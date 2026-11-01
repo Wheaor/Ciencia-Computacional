@@ -1,8 +1,5 @@
 # Optimizacion de Solucionadores FBA mediante Matrices Dispersas CSC en AraGEM
 
-**Autores:** William Campos, Eduardo Olivos  
-**Curso:** Ciencia Computacional - Universidad de O'Higgins
-
 ## Estructura del Proyecto
 * `src/`: Motor Simplex Revisado de Dos Fases y algebra matricial (CSC vs. Densa) en C11 (`fba_matrix.c`, `simplex.c`, `main.c`).
 * `scripts/`: Preprocesamiento, auditoria de oraculo (HiGHS), analisis genetico PCA y simulacion de estres hidrico (`preprocess.py`, `advanced_bio_analysis.py`, `plot_*.py`).
