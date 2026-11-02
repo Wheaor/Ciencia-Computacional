@@ -136,9 +136,10 @@
 * **Síntesis de lo Logrado hasta la Fecha:**
   * Implementación completa y verificada en C11 (`0 leaks` en Valgrind) del motor algebraico CSC y Simplex de Dos Fases, logrando una compresión de **268x en memoria** y **332,9x de aceleración** en operaciones matriciales sobre *AraGEM*.
   * Depuración estructural de la matriz y caracterización mediante SVD/PCA de los **1.404 genes**, aislando los clústeres génicos candidatos frente a estrés abiótico (*MFP2*, *GSTF6*, *ADH1*).
-* **Limitaciones y Dificultades Identificadas:**
-  1. *Artefactos estequiométricos en el dataset:* Mediante FBA parsimonioso (norma $L_1$) se detectaron reacciones de hidrólisis truncadas provenientes de KEGG (`R00135_c`: $\text{H}_2\text{O} \rightarrow \text{L-Prolina}$) que requieren acotamiento fisiológico durante las simulaciones de estrés.
-  2. *Cuello de botella numérico (Ley de Amdahl):* Mientras el *Pricing* se acelera $>300\text{x}$ con CSC, la actualización Gauss-Jordan de la inversa explícita de la base $B^{-1}$ ($1.737 \times 1.737$) sufre de *fill-in* progresivo.
+* **Limitaciones y Dificultades Encontradas en el Avance:**
+  1. *Parametrización nativa del JSON (Fotones vs. Biomasa):* El archivo original traía fija la biomasa foliar (`BIO_L = 0.11`) y optimizaba la entrada de luz (`Ex16`), exigiendo auditar y reconfigurar las cotas para modelar el crecimiento vegetativo real.
+  2. *Crecimiento artificial sin luz (`Ex16 = 0`) por artefactos de KEGG:* Al probar el modelo en oscuridad, seguía produciendo biomasa sin consumir CO2. Mediante FBA parsimonioso (norma $L_1$) se descubrieron reacciones truncadas que creaban carbono desde el agua (`R00135_c`: $\text{H}_2\text{O} \rightarrow \text{L-Prolina}$) y ciclos internos artificiales.
+  3. *Colapso en el origen en PCA disperso y escalabilidad de $B^{-1}$:* La esparcidad del 99,77% comprimía el 98% de los genes sobre $(0,0)$ en un PCA estándar (corregido mediante descriptores por compartimento y grado génico), mientras que a nivel algorítmico la inversión explícita de la base $B^{-1}$ ($1.737 \times 1.737$) representa la principal limitación teórica (Ley de Amdahl) a evaluar en AraGEM.
 
 ### Tabla de Próximos Pasos Priorizados (Cronograma de Cierre)
 | Hito / Plazo | Actividad Técnica Priorizada | Entregable Verificable |
