@@ -187,7 +187,7 @@ def main():
             categories.append("Defensa Estrés Oxidativo/Inundación (GSTs)")
         elif g in ("AT3G06860", "AT4G29010"):
             categories.append("Beta-Oxidación Peroxisomal (MFP2/AIM1)")
-        elif any("R00754" in r or "R00226" in r or "R00200" in r or "R00791" in r for r in r_ids):
+        elif g in ("AT1G77120", "AT4G33070", "AT1G77760") or any("R00754" in r or "R00226" in r or "R00791" in r for r in r_ids):
             categories.append("Fermentación Hipóxica / Nitrato (ADH1/PDC1/NIA1)")
         else:
             categories.append("Metabolismo Basal (1.388 genes)")
@@ -204,8 +204,8 @@ def main():
     for cat_name, (col, sz, alp, mk) in cat_styles.items():
         mask = np.array([c == cat_name for c in categories])
         if np.any(mask):
-            ax1.scatter(Z_log[mask, 0], Z_log[mask, 1], c=col, s=sz, alpha=alp, marker=mk, label=cat_name, edgecolors="black" if sz > 20 else "none", linewidths=0.5)
-            ax2.scatter(Z_gnorm[mask, 0], Z_gnorm[mask, 1], c=col, s=sz, alpha=alp, marker=mk, label=cat_name, edgecolors="black" if sz > 20 else "none", linewidths=0.5)
+            ax1.scatter(Z_log[mask, 0], Z_log[mask, 1], c=col, s=sz, alpha=alp, marker=mk, label=cat_name, edgecolors="black" if sz > 20 else "none", linewidths=0.6, zorder=5 if sz > 20 else 2)
+            ax2.scatter(Z_gnorm[mask, 0], Z_gnorm[mask, 1], c=col, s=sz, alpha=alp, marker=mk, label=cat_name, edgecolors="black" if sz > 20 else "none", linewidths=0.6, zorder=5 if sz > 20 else 2)
 
     # Etiquetas posicionadas hacia los cuadrantes blancos despejados (CERO solapamiento)
     annot_cfg_ax1 = {
