@@ -207,17 +207,17 @@ def main():
             ax1.scatter(Z_log[mask, 0], Z_log[mask, 1], c=col, s=sz, alpha=alp, marker=mk, label=cat_name, edgecolors="black" if sz > 20 else "none", linewidths=0.5)
             ax2.scatter(Z_gnorm[mask, 0], Z_gnorm[mask, 1], c=col, s=sz, alpha=alp, marker=mk, label=cat_name, edgecolors="black" if sz > 20 else "none", linewidths=0.5)
 
-    # Etiquetas con offsets separados y flechas para CERO solapamiento
+    # Etiquetas posicionadas hacia los cuadrantes blancos despejados (CERO solapamiento)
     annot_cfg_ax1 = {
-        "AT3G06860": ("AT3G06860 (MFP2 - 23 rxns)\n[Ortólogo Tomate: SlMFP2]", (-145, -38)),
-        "AT2G47730": ("AT2G47730 (GSTF6 - 20 rxns)\n[Ortólogo Palto: PaGST1]", (-150, 28)),
-        "AT1G77120": ("AT1G77120 (ADH1)\n[Fermentación Hipóxica]", (25, -42)),
+        "AT3G06860": ("AT3G06860 (MFP2 - 23 rxns)\n[Ortólogo Tomate: SlMFP2]", (-165, -25)),
+        "AT2G47730": ("AT2G47730 (GSTF6 - 20 rxns)\n[Ortólogo Palto: PaGST1]", (18, 42)),
+        "AT4G33070": ("AT4G33070 (PDC1 / ADH1)\n[Fermentación Hipóxica]", (-165, -55)),
     }
     annot_cfg_ax2 = {
-        "AT3G06860": ("AT3G06860 (MFP2)\nPeroxisoma / Lípidos", (-110, 30)),
-        "AT2G47730": ("AT2G47730 (GSTF6)\nDetoxificación ROS", (-125, -35)),
-        "AT1G77120": ("AT1G77120 (ADH1)\nMarcador Anegamiento", (25, 32)),
-        "AT4G33070": ("AT4G33070 (PDC1)\nRuta Anaeróbica", (25, -32)),
+        "AT3G06860": ("AT3G06860 (MFP2)\nPeroxisoma / Lípidos", (-155, 52)),
+        "AT2G47730": ("AT2G47730 (GSTF6)\nDetoxificación ROS", (22, 12)),
+        "AT1G77120": ("AT1G77120 (ADH1)\nMarcador Anegamiento", (-185, 18)),
+        "AT4G33070": ("AT4G33070 (PDC1)\nRuta Anaeróbica", (18, -38)),
     }
 
     for idx_g, g in enumerate(gene_list):
