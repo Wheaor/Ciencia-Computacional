@@ -187,16 +187,16 @@ def main():
             categories.append("Defensa Estrés Oxidativo/Inundación (GSTs)")
         elif g in ("AT3G06860", "AT4G29010"):
             categories.append("Beta-Oxidación Peroxisomal (MFP2/AIM1)")
-        elif g in ("AT1G77120", "AT4G33070", "AT1G77760") or any("R00754" in r or "R00226" in r or "R00791" in r for r in r_ids):
-            categories.append("Fermentación Hipóxica / Nitrato (ADH1/PDC1/NIA1)")
+        elif g in ("AT1G77120", "AT4G33070"):
+            categories.append("Fermentación Hipóxica (ADH1 / PDC1)")
         else:
-            categories.append("Metabolismo Basal (1.388 genes)")
+            categories.append("Metabolismo Basal (1.391 genes)")
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 6.2), dpi=300)
 
     cat_styles = {
-        "Metabolismo Basal (1.388 genes)": ("#8c8c8c", 16, 0.35, "o"),
-        "Fermentación Hipóxica / Nitrato (ADH1/PDC1/NIA1)": ("#2ca02c", 55, 0.95, "D"),
+        "Metabolismo Basal (1.391 genes)": ("#8c8c8c", 16, 0.35, "o"),
+        "Fermentación Hipóxica (ADH1 / PDC1)": ("#2ca02c", 55, 0.95, "D"),
         "Defensa Estrés Oxidativo/Inundación (GSTs)": ("#d62728", 65, 0.95, "^"),
         "Beta-Oxidación Peroxisomal (MFP2/AIM1)": ("#ff7f0e", 75, 0.95, "s"),
     }
@@ -211,7 +211,8 @@ def main():
     annot_cfg_ax1 = {
         "AT3G06860": ("AT3G06860 (MFP2 - 23 rxns)\n[Ortólogo Tomate: SlMFP2]", (-165, -25)),
         "AT2G47730": ("AT2G47730 (GSTF6 - 20 rxns)\n[Ortólogo Palto: PaGST1]", (18, 42)),
-        "AT4G33070": ("AT4G33070 (PDC1 / ADH1)\n[Fermentación Hipóxica]", (-165, -55)),
+        "AT4G33070": ("AT4G33070 (PDC1)\n[Fermentación Hipóxica]", (-155, -55)),
+        "AT1G77120": ("AT1G77120 (ADH1)\n[Sensor Anoxia]", (-145, -18)),
     }
     annot_cfg_ax2 = {
         "AT3G06860": ("AT3G06860 (MFP2)\nPeroxisoma / Lípidos", (-155, 52)),
