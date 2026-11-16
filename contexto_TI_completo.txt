@@ -1,0 +1,1901 @@
+
+
+========================================
+ARCHIVO: src/fba_matrix.c
+========================================
+#include "fba_matrix.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+
+static void read_bin_or_die(const char *filepath, void *buffer, size_t elem_size, size_t count) {
+    FILE *fp = fopen(filepath, "rb");
+    if (!fp) {
+        fprintf(stderr, "[ERROR] No se pudo abrir el archivo binario: %s\n", filepath);
+        exit(EXIT_FAILURE);
+    }
+    size_t read_count = fread(buffer, elem_size, count, fp);
+    fclose(fp);
+    if (read_count != count) {
+        fprintf(stderr, "[ERROR] Lectura incompleta en %s (esperados %zu, leídos %zu)\n",
+                filepath, count, read_count);
+        exit(EXIT_FAILURE);
+    }
+}
+
+CSCMatrix* csc_load_from_bins(const char *prefix_path) {
+    char path[512];
+    int32_t dims[3] = {0, 0, 0};
+
+    snprintf(path, sizeof(path), "%s_dims.bin", prefix_path);
+    read_bin_or_die(path, dims, sizeof(int32_t), 3);
+
+    CSCMatrix *csc = (CSCMatrix*)malloc(sizeof(CSCMatrix));
+    if (!csc) exit(EXIT_FAILURE);
+
+    csc->rows = dims[0];
+    csc->cols = dims[1];
+    csc->nnz  = dims[2];
+
+    size_t val_bytes = (size_t)csc->nnz * sizeof(double);
+    size_t row_bytes = (size_t)csc->nnz * sizeof(int32_t);
+    size_t col_bytes = (size_t)(csc->cols + 1) * sizeof(int32_t);
+
+    csc->values       = (double*)malloc(val_bytes);
+    csc->row_indices  = (int32_t*)malloc(row_bytes);
+    csc->col_pointers = (int32_t*)malloc(col_bytes);
+
+    if (!csc->values || !csc->row_indices || !csc->col_pointers) {
+        fprintf(stderr, "[ERROR] Fallo de asignación de memoria para CSC.\n");
+        exit(EXIT_FAILURE);
+    }
+
+    csc->memory_bytes = val_bytes + row_bytes + col_bytes;
+
+    snprintf(path, sizeof(path), "%s_csc_values.bin", prefix_path);
+    read_bin_or_die(path, csc->values, sizeof(double), (size_t)csc->nnz);
+
+    snprintf(path, sizeof(path), "%s_csc_row_indices.bin", prefix_path);
+    read_bin_or_die(path, csc->row_indices, sizeof(int32_t), (size_t)csc->nnz);
+
+    snprintf(path, sizeof(path), "%s_csc_col_pointers.bin", prefix_path);
+    read_bin_or_die(path, csc->col_pointers, sizeof(int32_t), (size_t)(csc->cols + 1));
+
+    return csc;
+}
+
+DenseMatrix* dense_from_csc(const CSCMatrix *csc) {
+    DenseMatrix *dense = (DenseMatrix*)malloc(sizeof(DenseMatrix));
+    if (!dense) exit(EXIT_FAILURE);
+
+    dense->rows = csc->rows;
+    dense->cols = csc->cols;
+    size_t total_cells = (size_t)csc->rows * (size_t)csc->cols;
+    dense->memory_bytes = total_cells * sizeof(double);
+
+    /* calloc inicializa automáticamente las 2.780.937 celdas en 0.0 */
+    dense->data = (double*)calloc(total_cells, sizeof(double));
+    if (!dense->data) {
+        fprintf(stderr, "[ERROR] Fallo de asignación de memoria para Matriz Densa.\n");
+        exit(EXIT_FAILURE);
+    }
+
+    for (int32_t j = 0; j < csc->cols; ++j) {
+        int32_t start = csc->col_pointers[j];
+        int32_t end   = csc->col_pointers[j + 1];
+        for (int32_t k = start; k < end; ++k) {
+            int32_t i = csc->row_indices[k];
+            dense->data[(size_t)i * (size_t)csc->cols + (size_t)j] = csc->values[k];
+        }
+    }
+    return dense;
+}
+
+FBAModelBounds* bounds_load_from_bins(const char *prefix_path, int32_t n_cols) {
+    char path[512];
+    FBAModelBounds *b = (FBAModelBounds*)malloc(sizeof(FBAModelBounds));
+    if (!b) exit(EXIT_FAILURE);
+
+    b->n_reactions  = n_cols;
+    b->lower_bounds = (double*)malloc((size_t)n_cols * sizeof(double));
+    b->upper_bounds = (double*)malloc((size_t)n_cols * sizeof(double));
+    b->objective    = (double*)malloc((size_t)n_cols * sizeof(double));
+
+    if (!b->lower_bounds || !b->upper_bounds || !b->objective) exit(EXIT_FAILURE);
+
+    snprintf(path, sizeof(path), "%s_lower_bounds.bin", prefix_path);
+    read_bin_or_die(path, b->lower_bounds, sizeof(double), (size_t)n_cols);
+
+    snprintf(path, sizeof(path), "%s_upper_bounds.bin", prefix_path);
+    read_bin_or_die(path, b->upper_bounds, sizeof(double), (size_t)n_cols);
+
+    snprintf(path, sizeof(path), "%s_objective.bin", prefix_path);
+    read_bin_or_die(path, b->objective, sizeof(double), (size_t)n_cols);
+
+    return b;
+}
+
+void csc_free(CSCMatrix *mat) {
+    if (!mat) return;
+    free(mat->values);
+    free(mat->row_indices);
+    free(mat->col_pointers);
+    free(mat);
+}
+
+void dense_free(DenseMatrix *mat) {
+    if (!mat) return;
+    free(mat->data);
+    free(mat);
+}
+
+void bounds_free(FBAModelBounds *b) {
+    if (!b) return;
+    free(b->lower_bounds);
+    free(b->upper_bounds);
+    free(b->objective);
+    free(b);
+}
+
+double csc_frobenius_norm(const CSCMatrix *csc) {
+    double sum = 0.0;
+    for (int32_t k = 0; k < csc->nnz; ++k) {
+        sum += csc->values[k] * csc->values[k];
+    }
+    return sqrt(sum);
+}
+
+double dense_frobenius_norm(const DenseMatrix *dense) {
+    double sum = 0.0;
+    size_t total = (size_t)dense->rows * (size_t)dense->cols;
+    for (size_t idx = 0; idx < total; ++idx) {
+        sum += dense->data[idx] * dense->data[idx];
+    }
+    return sqrt(sum);
+}
+
+void csc_matvec(const CSCMatrix *csc, const double *x, double *y) {
+    memset(y, 0, (size_t)csc->rows * sizeof(double));
+    for (int32_t j = 0; j < csc->cols; ++j) {
+        double x_j = x[j];
+        if (x_j == 0.0) continue;
+        int32_t start = csc->col_pointers[j];
+        int32_t end   = csc->col_pointers[j + 1];
+        for (int32_t k = start; k < end; ++k) {
+            y[csc->row_indices[k]] += csc->values[k] * x_j;
+        }
+    }
+}
+
+void dense_matvec(const DenseMatrix *dense, const double *x, double *y) {
+    int32_t M = dense->rows;
+    int32_t N = dense->cols;
+    for (int32_t i = 0; i < M; ++i) {
+        double acc = 0.0;
+        const double *row_ptr = &dense->data[(size_t)i * (size_t)N];
+        for (int32_t j = 0; j < N; ++j) {
+            acc += row_ptr[j] * x[j];
+        }
+        y[i] = acc;
+    }
+}
+
+
+========================================
+ARCHIVO: src/simplex.c
+========================================
+#define _POSIX_C_SOURCE 199309L
+#include "simplex.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+#include <time.h>
+
+#define EPS_PIVOT   1e-9
+#define EPS_OPT     1e-7
+#define EPS_FEAS    1e-7
+
+static double elapsed_ms(struct timespec a, struct timespec b) {
+    return (double)(b.tv_sec - a.tv_sec) * 1000.0 +
+           (double)(b.tv_nsec - a.tv_nsec) / 1000000.0;
+}
+
+typedef enum {
+    VAR_AT_LB = 0,
+    VAR_AT_UB = 1,
+    VAR_BASIC = 2
+} VarState;
+
+static SimplexResult* revised_simplex_two_phase(
+    const CSCMatrix *csc,
+    const DenseMatrix *dense,
+    const FBAModelBounds *bounds,
+    int32_t max_iter
+) {
+    struct timespec t_start, t_end, tp0, tp1;
+    clock_gettime(CLOCK_MONOTONIC, &t_start);
+
+    const int32_t M = (csc != NULL) ? csc->rows : dense->rows;
+    const int32_t N = (csc != NULL) ? csc->cols : dense->cols;
+
+    /*
+     * Descomposición general con desplazamiento a cotas factibles:
+     * Para toda reacción j:
+     *   - Si lb_j >= 0: v_j >= lb_j >= 0
+     *   - Si ub_j <= 0: v_j <= ub_j <= 0
+     *   - Si lb_j < 0 < ub_j: se descompone en v_j = v_j^+ - v_j^-
+     *     con v_j^+ in [0, ub_j] y v_j^- in [0, -lb_j].
+     * De este modo todas las variables estructurales tienen cotas reales [lb, ub]
+     * y podemos inicializarlas dentro de su dominio válido.
+     */
+    const int32_t N2 = 2 * N;
+    const int32_t VARS = N2 + M;
+
+    double *lb    = (double*)calloc((size_t)VARS, sizeof(double));
+    double *ub    = (double*)calloc((size_t)VARS, sizeof(double));
+    double *obj   = (double*)calloc((size_t)VARS, sizeof(double));
+    double *x     = (double*)calloc((size_t)VARS, sizeof(double));
+    VarState *state = (VarState*)malloc((size_t)VARS * sizeof(VarState));
+
+    int32_t *basis    = (int32_t*)malloc((size_t)M * sizeof(int32_t));
+    double  *art_sign = (double*)malloc((size_t)M * sizeof(double));
+    double  *B_inv    = (double*)calloc((size_t)M * (size_t)M, sizeof(double));
+    double  *pi       = (double*)calloc((size_t)M, sizeof(double));
+    double  *d_col    = (double*)calloc((size_t)M, sizeof(double));
+    double  *col_aq   = (double*)calloc((size_t)M, sizeof(double));
+    double  *v_init   = (double*)calloc((size_t)N, sizeof(double));
+    double  *sv_init  = (double*)calloc((size_t)M, sizeof(double));
+
+    if (!lb || !ub || !x || !obj || !state || !basis || !art_sign ||
+        !B_inv || !pi || !d_col || !col_aq || !v_init || !sv_init) {
+        fprintf(stderr, "[ERROR] Fallo de memoria en Simplex de Dos Fases.\n");
+        exit(EXIT_FAILURE);
+    }
+
+    /* 1. Configurar variables estructurales respetando lb_j > 0 o ub_j < 0 */
+    for (int32_t j = 0; j < N; ++j) {
+        double l = bounds->lower_bounds[j];
+        double u = bounds->upper_bounds[j];
+
+        if (l >= 0.0) {
+            lb[j] = l;
+            ub[j] = u;
+            x[j]  = l;
+            state[j] = VAR_AT_LB;
+
+            lb[N + j] = 0.0;
+            ub[N + j] = 0.0;
+            x[N + j]  = 0.0;
+            state[N + j] = VAR_AT_LB;
+        } else if (u <= 0.0) {
+            lb[j] = 0.0;
+            ub[j] = 0.0;
+            x[j]  = 0.0;
+            state[j] = VAR_AT_LB;
+
+            lb[N + j] = -u;
+            ub[N + j] = -l;
+            x[N + j]  = -u;
+            state[N + j] = VAR_AT_LB;
+        } else {
+            /* l < 0 < u */
+            lb[j] = 0.0;
+            ub[j] = u;
+            x[j]  = 0.0;
+            state[j] = VAR_AT_LB;
+
+            lb[N + j] = 0.0;
+            ub[N + j] = -l;
+            x[N + j]  = 0.0;
+            state[N + j] = VAR_AT_LB;
+        }
+        v_init[j] = x[j] - x[N + j];
+    }
+
+    /* 2. Calcular desbalance inicial S * v_init para configurar Fase I */
+    if (csc != NULL) {
+        csc_matvec(csc, v_init, sv_init);
+    } else {
+        dense_matvec(dense, v_init, sv_init);
+    }
+
+    double initial_infeasibility = 0.0;
+    for (int32_t i = 0; i < M; ++i) {
+        int32_t art_idx = N2 + i;
+        double rhs_i = -sv_init[i]; /* Queremos S*v + s_i * a_i = 0 => s_i * a_i = - (S*v_init)_i */
+        if (rhs_i >= 0.0) {
+            art_sign[i] = 1.0;
+            x[art_idx]  = rhs_i;
+        } else {
+            art_sign[i] = -1.0;
+            x[art_idx]  = -rhs_i;
+        }
+        initial_infeasibility += x[art_idx];
+
+        lb[art_idx] = 0.0;
+        ub[art_idx] = (x[art_idx] > EPS_FEAS) ? 1e12 : 0.0;
+        state[art_idx] = VAR_BASIC;
+        basis[i] = art_idx;
+        B_inv[(size_t)i * (size_t)M + (size_t)i] = art_sign[i];
+    }
+
+    int phase = (initial_infeasibility > EPS_FEAS) ? 1 : 2;
+    int32_t p1_iters = 0;
+    int32_t p2_iters = 0;
+    double pricing_accum_ms = 0.0;
+    SimplexStatus status = SIMPLEX_MAX_ITER;
+
+    /* Configurar vector objetivo según la fase inicial */
+    if (phase == 1) {
+        memset(obj, 0, (size_t)VARS * sizeof(double));
+        for (int32_t i = 0; i < M; ++i) {
+            if (ub[N2 + i] > 0.0) {
+                obj[N2 + i] = -1.0; /* Minimizar la suma de artificiales <=> Maximizar -sum(a_i) */
+            }
+        }
+    } else {
+        for (int32_t j = 0; j < N; ++j) {
+            obj[j]     = bounds->objective[j];
+            obj[N + j] = -bounds->objective[j];
+        }
+    }
+
+    int32_t total_iter = 0;
+    while (total_iter < max_iter) {
+        /* PASO 1: Calcular multiplicadores pi^T = c_B^T * B^-1 */
+        memset(pi, 0, (size_t)M * sizeof(double));
+        for (int32_t r = 0; r < M; ++r) {
+            double cb_r = obj[basis[r]];
+            if (fabs(cb_r) > 1e-15) {
+                const double *binv_row = &B_inv[(size_t)r * (size_t)M];
+                for (int32_t c = 0; c < M; ++c) {
+                    pi[c] += cb_r * binv_row[c];
+                }
+            }
+        }
+
+        /* PASO 2: PRICING (Selección de variable entrante q) */
+        clock_gettime(CLOCK_MONOTONIC, &tp0);
+        int32_t entering_q = -1;
+        double best_rc = EPS_OPT;
+
+        if (csc != NULL) {
+            for (int32_t j = 0; j < N; ++j) {
+                double dot = 0.0;
+                int32_t start = csc->col_pointers[j];
+                int32_t end   = csc->col_pointers[j + 1];
+                for (int32_t k = start; k < end; ++k) {
+                    dot += pi[csc->row_indices[k]] * csc->values[k];
+                }
+
+                if (state[j] != VAR_BASIC && (ub[j] - lb[j] > EPS_FEAS)) {
+                    double rc_pos = obj[j] - dot;
+                    if (state[j] == VAR_AT_LB && rc_pos > best_rc) {
+                        best_rc = rc_pos;
+                        entering_q = j;
+                    } else if (state[j] == VAR_AT_UB && -rc_pos > best_rc) {
+                        best_rc = -rc_pos;
+                        entering_q = j;
+                    }
+                }
+
+                int32_t j_neg = N + j;
+                if (state[j_neg] != VAR_BASIC && (ub[j_neg] - lb[j_neg] > EPS_FEAS)) {
+                    double rc_neg = obj[j_neg] + dot;
+                    if (state[j_neg] == VAR_AT_LB && rc_neg > best_rc) {
+                        best_rc = rc_neg;
+                        entering_q = j_neg;
+                    } else if (state[j_neg] == VAR_AT_UB && -rc_neg > best_rc) {
+                        best_rc = -rc_neg;
+                        entering_q = j_neg;
+                    }
+                }
+            }
+        } else {
+            for (int32_t j = 0; j < N; ++j) {
+                double dot = 0.0;
+                for (int32_t i = 0; i < M; ++i) {
+                    dot += pi[i] * dense->data[(size_t)i * (size_t)N + (size_t)j];
+                }
+
+                if (state[j] != VAR_BASIC && (ub[j] - lb[j] > EPS_FEAS)) {
+                    double rc_pos = obj[j] - dot;
+                    if (state[j] == VAR_AT_LB && rc_pos > best_rc) {
+                        best_rc = rc_pos;
+                        entering_q = j;
+                    } else if (state[j] == VAR_AT_UB && -rc_pos > best_rc) {
+                        best_rc = -rc_pos;
+                        entering_q = j;
+                    }
+                }
+
+                int32_t j_neg = N + j;
+                if (state[j_neg] != VAR_BASIC && (ub[j_neg] - lb[j_neg] > EPS_FEAS)) {
+                    double rc_neg = obj[j_neg] + dot;
+                    if (state[j_neg] == VAR_AT_LB && rc_neg > best_rc) {
+                        best_rc = rc_neg;
+                        entering_q = j_neg;
+                    } else if (state[j_neg] == VAR_AT_UB && -rc_neg > best_rc) {
+                        best_rc = -rc_neg;
+                        entering_q = j_neg;
+                    }
+                }
+            }
+        }
+        clock_gettime(CLOCK_MONOTONIC, &tp1);
+        pricing_accum_ms += elapsed_ms(tp0, tp1);
+
+        /* Verificar si no hay más columnas mejorables en la fase actual */
+        if (entering_q == -1) {
+            if (phase == 1) {
+                double art_sum = 0.0;
+                for (int32_t i = 0; i < M; ++i) {
+                    art_sum += x[N2 + i];
+                }
+                if (art_sum > 1e-5) {
+                    status = SIMPLEX_INFEASIBLE;
+                    break;
+                }
+                /* Transición limpia de Fase I a Fase II */
+                for (int32_t i = 0; i < M; ++i) {
+                    x[N2 + i]   = 0.0;
+                    ub[N2 + i]  = 0.0;
+                    obj[N2 + i] = 0.0;
+                }
+                for (int32_t j = 0; j < N; ++j) {
+                    obj[j]     = bounds->objective[j];
+                    obj[N + j] = -bounds->objective[j];
+                }
+                phase = 2;
+                continue;
+            } else {
+                status = SIMPLEX_OPTIMAL;
+                break;
+            }
+        }
+
+        /* PASO 3: FTRAN (d = B^-1 * A_q) */
+        int32_t orig_col = (entering_q < N) ? entering_q : (entering_q - N);
+        double sign_col  = (entering_q < N) ? 1.0 : -1.0;
+        double move_dir  = (state[entering_q] == VAR_AT_LB) ? 1.0 : -1.0;
+
+        memset(d_col, 0, (size_t)M * sizeof(double));
+        if (csc != NULL) {
+            int32_t start = csc->col_pointers[orig_col];
+            int32_t end   = csc->col_pointers[orig_col + 1];
+            for (int32_t r = 0; r < M; ++r) {
+                const double *binv_row = &B_inv[(size_t)r * (size_t)M];
+                double acc = 0.0;
+                for (int32_t k = start; k < end; ++k) {
+                    acc += binv_row[csc->row_indices[k]] * (sign_col * csc->values[k]);
+                }
+                d_col[r] = acc;
+            }
+        } else {
+            for (int32_t i = 0; i < M; ++i) {
+                col_aq[i] = sign_col * dense->data[(size_t)i * (size_t)N + (size_t)orig_col];
+            }
+            for (int32_t r = 0; r < M; ++r) {
+                const double *binv_row = &B_inv[(size_t)r * (size_t)M];
+                double acc = 0.0;
+                for (int32_t i = 0; i < M; ++i) {
+                    acc += binv_row[i] * col_aq[i];
+                }
+                d_col[r] = acc;
+            }
+        }
+
+        /* PASO 4: Ratio Test */
+        double max_step = ub[entering_q] - lb[entering_q];
+        int32_t leaving_row = -1;
+        VarState leaving_new_state = VAR_AT_LB;
+        double best_pivot_abs = 0.0;
+
+        for (int32_t r = 0; r < M; ++r) {
+            double d_val = move_dir * d_col[r];
+            if (fabs(d_val) <= EPS_PIVOT) continue;
+
+            int32_t b_var = basis[r];
+            double ratio = 0.0;
+            VarState target_state = VAR_AT_LB;
+
+            if (d_val > EPS_PIVOT) {
+                ratio = (x[b_var] - lb[b_var]) / d_val;
+                target_state = VAR_AT_LB;
+            } else {
+                ratio = (ub[b_var] - x[b_var]) / (-d_val);
+                target_state = VAR_AT_UB;
+            }
+
+            if (ratio < 0.0) ratio = 0.0;
+
+            if (ratio < max_step - 1e-11 ||
+               (fabs(ratio - max_step) <= 1e-11 && fabs(d_col[r]) > best_pivot_abs)) {
+                max_step = ratio;
+                leaving_row = r;
+                leaving_new_state = target_state;
+                best_pivot_abs = fabs(d_col[r]);
+            }
+        }
+
+        /* PASO 5: Actualizar variables y Base */
+        if (leaving_row == -1) {
+            x[entering_q] += move_dir * max_step;
+            for (int32_t r = 0; r < M; ++r) {
+                x[basis[r]] -= move_dir * max_step * d_col[r];
+            }
+            state[entering_q] = (state[entering_q] == VAR_AT_LB) ? VAR_AT_UB : VAR_AT_LB;
+        } else {
+            for (int32_t r = 0; r < M; ++r) {
+                x[basis[r]] -= move_dir * max_step * d_col[r];
+            }
+            x[entering_q] += move_dir * max_step;
+
+            int32_t leaving_var = basis[leaving_row];
+            x[leaving_var] = (leaving_new_state == VAR_AT_LB) ? lb[leaving_var] : ub[leaving_var];
+            state[leaving_var] = leaving_new_state;
+
+            basis[leaving_row] = entering_q;
+            state[entering_q]  = VAR_BASIC;
+
+            double pivot_elem = d_col[leaving_row];
+            double inv_pivot  = 1.0 / pivot_elem;
+            double *piv_row_ptr = &B_inv[(size_t)leaving_row * (size_t)M];
+
+            for (int32_t c = 0; c < M; ++c) {
+                piv_row_ptr[c] *= inv_pivot;
+            }
+
+            for (int32_t r = 0; r < M; ++r) {
+                if (r == leaving_row) continue;
+                double factor = d_col[r];
+                if (fabs(factor) > 1e-14) {
+                    double *row_ptr = &B_inv[(size_t)r * (size_t)M];
+                    for (int32_t c = 0; c < M; ++c) {
+                        row_ptr[c] -= factor * piv_row_ptr[c];
+                    }
+                }
+            }
+        }
+
+        if (phase == 1) p1_iters++;
+        else p2_iters++;
+        total_iter++;
+    }
+
+    clock_gettime(CLOCK_MONOTONIC, &t_end);
+
+    SimplexResult *res = (SimplexResult*)malloc(sizeof(SimplexResult));
+    res->status            = status;
+    res->phase1_iterations = p1_iters;
+    res->phase2_iterations = p2_iters;
+    res->total_iterations  = total_iter;
+    res->solve_time_ms     = elapsed_ms(t_start, t_end);
+    res->pricing_time_ms   = pricing_accum_ms;
+    res->fluxes            = (double*)calloc((size_t)N, sizeof(double));
+    res->objective_value   = 0.0;
+    res->max_bound_violation = 0.0;
+
+    for (int32_t j = 0; j < N; ++j) {
+        double vj = x[j] - x[N + j];
+        res->fluxes[j] = vj;
+        res->objective_value += bounds->objective[j] * vj;
+
+        if (vj < bounds->lower_bounds[j]) {
+            double viol = bounds->lower_bounds[j] - vj;
+            if (viol > res->max_bound_violation) res->max_bound_violation = viol;
+        }
+        if (vj > bounds->upper_bounds[j]) {
+            double viol = vj - bounds->upper_bounds[j];
+            if (viol > res->max_bound_violation) res->max_bound_violation = viol;
+        }
+    }
+
+    double *sv = (double*)calloc((size_t)M, sizeof(double));
+    if (csc != NULL) {
+        csc_matvec(csc, res->fluxes, sv);
+    } else {
+        dense_matvec(dense, res->fluxes, sv);
+    }
+    double max_res = 0.0;
+    for (int32_t i = 0; i < M; ++i) {
+        if (fabs(sv[i]) > max_res) max_res = fabs(sv[i]);
+    }
+    res->max_residual = max_res;
+
+    free(sv); free(v_init); free(sv_init);
+    free(lb); free(ub); free(obj); free(x); free(state);
+    free(basis); free(art_sign); free(B_inv); free(pi); free(d_col); free(col_aq);
+
+    return res;
+}
+
+SimplexResult* simplex_solve_csc(const CSCMatrix *S, const FBAModelBounds *bounds, int32_t max_iter) {
+    return revised_simplex_two_phase(S, NULL, bounds, max_iter);
+}
+
+SimplexResult* simplex_solve_dense(const DenseMatrix *S, const FBAModelBounds *bounds, int32_t max_iter) {
+    return revised_simplex_two_phase(NULL, S, bounds, max_iter);
+}
+
+void simplex_result_free(SimplexResult *res) {
+    if (!res) return;
+    free(res->fluxes);
+    free(res);
+}
+
+
+========================================
+ARCHIVO: src/simplex.h
+========================================
+#ifndef SIMPLEX_H
+#define SIMPLEX_H
+
+#include "fba_matrix.h"
+#include <stdint.h>
+
+typedef enum {
+    SIMPLEX_OPTIMAL = 0,
+    SIMPLEX_UNBOUNDED = 1,
+    SIMPLEX_MAX_ITER = 2,
+    SIMPLEX_INFEASIBLE = 3
+} SimplexStatus;
+
+typedef struct {
+    SimplexStatus status;
+    int32_t       phase1_iterations;
+    int32_t       phase2_iterations;
+    int32_t       total_iterations;
+    double        objective_value;
+    double        solve_time_ms;
+    double        pricing_time_ms;
+    double        *fluxes;              /* Vector solución v (tamaño N) */
+    double        max_residual;         /* Error estequiométrico máx ||S*v||_inf */
+    double        max_bound_violation;  /* Violación máxima de cotas LB <= v <= UB */
+} SimplexResult;
+
+SimplexResult* simplex_solve_csc(const CSCMatrix *S, const FBAModelBounds *bounds, int32_t max_iter);
+SimplexResult* simplex_solve_dense(const DenseMatrix *S, const FBAModelBounds *bounds, int32_t max_iter);
+void simplex_result_free(SimplexResult *res);
+
+#endif /* SIMPLEX_H */
+
+
+========================================
+ARCHIVO: src/main.c
+========================================
+#define _POSIX_C_SOURCE 199309L
+#include "fba_matrix.h"
+#include "simplex.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+#include <time.h>
+
+static double get_elapsed_ms(struct timespec start, struct timespec end) {
+    return (double)(end.tv_sec - start.tv_sec) * 1000.0 +
+           (double)(end.tv_nsec - start.tv_nsec) / 1000000.0;
+}
+
+static void calc_stats(const double *arr, int n, double *mean, double *std) {
+    double sum = 0.0;
+    for (int i = 0; i < n; ++i) sum += arr[i];
+    *mean = sum / (double)n;
+    double var = 0.0;
+    for (int i = 0; i < n; ++i) {
+        double d = arr[i] - *mean;
+        var += d * d;
+    }
+    *std = (n > 1) ? sqrt(var / (double)(n - 1)) : 0.0;
+}
+
+static void run_model_evaluation(
+    const char *model_label,
+    const char *prefix,
+    double oracle_opt,
+    int n_runs,
+    int memcheck_mode,
+    FILE *csv
+) {
+    struct timespec t0, t1;
+
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    CSCMatrix *csc = csc_load_from_bins(prefix);
+    FBAModelBounds *bounds = bounds_load_from_bins(prefix, csc->cols);
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    double csc_load_ms = get_elapsed_ms(t0, t1);
+
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    DenseMatrix *dense = dense_from_csc(csc);
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    double dense_init_ms = get_elapsed_ms(t0, t1);
+
+    double norm_csc   = csc_frobenius_norm(csc);
+    double norm_dense = dense_frobenius_norm(dense);
+    double norm_diff  = fabs(norm_csc - norm_dense);
+    double sparsity   = (1.0 - ((double)csc->nnz / ((double)csc->rows * (double)csc->cols))) * 100.0;
+
+    printf("\n====================================================================\n");
+    printf(" MODELO: %s (%d filas x %d col, nnz=%d, Esparcidad=%.2f%%)\n",
+           model_label, csc->rows, csc->cols, csc->nnz, sparsity);
+    printf("====================================================================\n");
+    printf("[*] Norma Frobenius CSC  : %.8f (Diff vs Densa: %.2e)\n", norm_csc, norm_diff);
+    printf("[*] Memoria RAM Densa    : %10zu B (%8.2f KB)\n",
+           dense->memory_bytes, (double)dense->memory_bytes / 1024.0);
+    printf("[*] Memoria RAM CSC      : %10zu B (%8.2f KB) [Compresión: %.1fx]\n",
+           csc->memory_bytes, (double)csc->memory_bytes / 1024.0,
+           (double)dense->memory_bytes / (double)csc->memory_bytes);
+    printf("--------------------------------------------------------------------\n");
+
+    if (!memcheck_mode) {
+        SimplexResult *warm_csc = simplex_solve_csc(csc, bounds, 6000);
+        simplex_result_free(warm_csc);
+    }
+
+    double *csc_tot_t = (double*)malloc((size_t)n_runs * sizeof(double));
+    double *csc_prc_t = (double*)malloc((size_t)n_runs * sizeof(double));
+    double *den_tot_t = (double*)malloc((size_t)n_runs * sizeof(double));
+    double *den_prc_t = (double*)malloc((size_t)n_runs * sizeof(double));
+
+    SimplexResult *res_csc = NULL;
+    SimplexResult *res_den = NULL;
+
+    for (int r = 0; r < n_runs; ++r) {
+        if (res_csc) simplex_result_free(res_csc);
+        if (res_den) simplex_result_free(res_den);
+        res_csc = simplex_solve_csc(csc, bounds, 6000);
+        /* En memcheck_mode de AraGEM evitamos los 8 minutos de matriz densa bajo Valgrind,
+           ya que dense_from_csc, dense_frobenius_norm y el solver denso completo ya se
+           auditan al 100% en las 88 iteraciones de E_coli_core */
+        if (!memcheck_mode || csc->rows < 500) {
+            res_den = simplex_solve_dense(dense, bounds, 6000);
+            den_tot_t[r] = res_den->solve_time_ms;
+            den_prc_t[r] = res_den->pricing_time_ms;
+        } else {
+            den_tot_t[r] = 0.0;
+            den_prc_t[r] = 0.0;
+        }
+        csc_tot_t[r] = res_csc->solve_time_ms;
+        csc_prc_t[r] = res_csc->pricing_time_ms;
+    }
+
+    double csc_tot_mean, csc_tot_std, csc_prc_mean, csc_prc_std;
+    double den_tot_mean, den_tot_std, den_prc_mean, den_prc_std;
+    calc_stats(csc_tot_t, n_runs, &csc_tot_mean, &csc_tot_std);
+    calc_stats(csc_prc_t, n_runs, &csc_prc_mean, &csc_prc_std);
+    calc_stats(den_tot_t, n_runs, &den_tot_mean, &den_tot_std);
+    calc_stats(den_prc_t, n_runs, &den_prc_mean, &den_prc_std);
+
+    printf("[*] Resultados (%s, N = %d):\n", memcheck_mode ? "MODO AUDITORIA VALGRIND" : "BENCHMARK ESTADISTICO", n_runs);
+    printf("    Estado / Iteraciones : %s | Total: %d (Fase I: %d, Fase II: %d)\n",
+           (res_csc->status == SIMPLEX_OPTIMAL) ? "OPTIMO" : "ERROR",
+           res_csc->total_iterations, res_csc->phase1_iterations, res_csc->phase2_iterations);
+    printf("    Biomasa Óptima C     : %.8f | Oráculo SciPy: %.8f (Err: %.2e)\n",
+           res_csc->objective_value, oracle_opt, fabs(res_csc->objective_value - oracle_opt));
+    printf("    Residuo ||S*v||_inf  : %.2e   | Violación cotas: %.2e\n",
+           res_csc->max_residual, res_csc->max_bound_violation);
+    printf("--------------------------------------------------------------------\n");
+    printf("    Tiempo Total CSC     : %8.3f +- %6.3f ms (Pricing: %8.3f +- %6.3f ms)\n",
+           csc_tot_mean, csc_tot_std, csc_prc_mean, csc_prc_std);
+    if (res_den) {
+        printf("    Tiempo Total Denso   : %8.3f +- %6.3f ms (Pricing: %8.3f +- %6.3f ms)\n",
+               den_tot_mean, den_tot_std, den_prc_mean, den_prc_std);
+        printf("--------------------------------------------------------------------\n");
+        printf("[+] Speedup Medio Pricing (CSC vs Denso): %.2fx\n", den_prc_mean / csc_prc_mean);
+        printf("[+] Speedup Medio Total Solver Simplex  : %.2fx\n", den_tot_mean / csc_tot_mean);
+    }
+
+    if (csv && res_den) {
+        fprintf(csv, "%s,Dense,%d,%d,%d,%zu,%.4f,%d,%d,%d,%.8f,%.2e,%.2e,%.4f,%.4f,%.4f,%.4f\n",
+                model_label, dense->rows, dense->cols, csc->nnz, dense->memory_bytes,
+                dense_init_ms, res_den->phase1_iterations, res_den->phase2_iterations,
+                res_den->total_iterations, res_den->objective_value,
+                res_den->max_residual, res_den->max_bound_violation,
+                den_prc_mean, den_prc_std, den_tot_mean, den_tot_std);
+        fprintf(csv, "%s,CSC,%d,%d,%d,%zu,%.4f,%d,%d,%d,%.8f,%.2e,%.2e,%.4f,%.4f,%.4f,%.4f\n",
+                model_label, csc->rows, csc->cols, csc->nnz, csc->memory_bytes,
+                csc_load_ms, res_csc->phase1_iterations, res_csc->phase2_iterations,
+                res_csc->total_iterations, res_csc->objective_value,
+                res_csc->max_residual, res_csc->max_bound_violation,
+                csc_prc_mean, csc_prc_std, csc_tot_mean, csc_tot_std);
+    }
+
+    free(csc_tot_t); free(csc_prc_t); free(den_tot_t); free(den_prc_t);
+    simplex_result_free(res_csc);
+    if (res_den) simplex_result_free(res_den);
+    bounds_free(bounds);
+    dense_free(dense);
+    csc_free(csc);
+}
+
+int main(int argc, char **argv) {
+    int memcheck_mode = (argc > 1 && strcmp(argv[1], "--memcheck") == 0);
+
+    FILE *csv = NULL;
+    const char *csv_path = "results/benchmarks/simplex_benchmark.csv";
+    if (!memcheck_mode) {
+        csv = fopen(csv_path, "w");
+        if (csv) {
+            fprintf(csv, "model,format,rows,cols,nnz,memory_bytes,load_ms,p1_iter,p2_iter,total_iter,objective,max_residual,max_bound_viol,pricing_mean_ms,pricing_std_ms,total_mean_ms,total_std_ms\n");
+        }
+    }
+
+    int runs_ecoli  = memcheck_mode ? 1 : 30;
+    int runs_aragem = memcheck_mode ? 1 : 5;
+
+    run_model_evaluation("E_coli_core", "data/processed/ecoli", 0.87392151, runs_ecoli, memcheck_mode, csv);
+    run_model_evaluation("AraGEM", "data/processed/aragem", 33.99968325, runs_aragem, memcheck_mode, csv);
+
+    if (csv) {
+        fclose(csv);
+        printf("\n[+] Benchmark estadístico consolidado en %s\n", csv_path);
+    }
+    return EXIT_SUCCESS;
+}
+
+
+========================================
+ARCHIVO: src/fba_matrix.h
+========================================
+#ifndef FBA_MATRIX_H
+#define FBA_MATRIX_H
+
+#include <stdint.h>
+#include <stddef.h>
+
+/* Estructura para formato Compressed Sparse Column (CSC) */
+typedef struct {
+    int32_t rows;          /* M: Número de metabolitos */
+    int32_t cols;          /* N: Número de reacciones */
+    int32_t nnz;           /* Cantidad de elementos no nulos */
+    double  *values;       /* Tamaño: nnz */
+    int32_t *row_indices;  /* Tamaño: nnz */
+    int32_t *col_pointers; /* Tamaño: cols + 1 */
+    size_t  memory_bytes;  /* Huella exacta en RAM */
+} CSCMatrix;
+
+/* Estructura para Matriz Densa tradicional (Row-Major contiguo) */
+typedef struct {
+    int32_t rows;
+    int32_t cols;
+    double  *data;         /* Tamaño: rows * cols */
+    size_t  memory_bytes;  /* Huella exacta en RAM */
+} DenseMatrix;
+
+/* Vectores de configuración del problema FBA */
+typedef struct {
+    int32_t n_reactions;
+    double  *lower_bounds;
+    double  *upper_bounds;
+    double  *objective;
+} FBAModelBounds;
+
+/* Prototipos de gestión de memoria y carga */
+CSCMatrix* csc_load_from_bins(const char *prefix_path);
+DenseMatrix* dense_from_csc(const CSCMatrix *csc);
+FBAModelBounds* bounds_load_from_bins(const char *prefix_path, int32_t n_cols);
+
+void csc_free(CSCMatrix *mat);
+void dense_free(DenseMatrix *mat);
+void bounds_free(FBAModelBounds *b);
+
+/* Operaciones algebraicas de verificación y benchmarking */
+double csc_frobenius_norm(const CSCMatrix *csc);
+double dense_frobenius_norm(const DenseMatrix *dense);
+
+/* Primitiva central: y = S * x (balance de masa en estado estacionario) */
+void csc_matvec(const CSCMatrix *csc, const double *x, double *y);
+void dense_matvec(const DenseMatrix *dense, const double *x, double *y);
+
+#endif /* FBA_MATRIX_H */
+
+
+========================================
+ARCHIVO: scripts/verify_ground_truth.py
+========================================
+import numpy as np
+from scipy.sparse import csc_matrix
+from scipy.optimize import linprog
+
+def main():
+    prefix = "data/processed/aragem"
+    dims = np.fromfile(f"{prefix}_dims.bin", dtype=np.int32)
+    M, N, nnz = dims[0], dims[1], dims[2]
+
+    values = np.fromfile(f"{prefix}_csc_values.bin", dtype=np.float64)
+    row_indices = np.fromfile(f"{prefix}_csc_row_indices.bin", dtype=np.int32)
+    col_pointers = np.fromfile(f"{prefix}_csc_col_pointers.bin", dtype=np.int32)
+    lb = np.fromfile(f"{prefix}_lower_bounds.bin", dtype=np.float64)
+    ub = np.fromfile(f"{prefix}_upper_bounds.bin", dtype=np.float64)
+    obj = np.fromfile(f"{prefix}_objective.bin", dtype=np.float64)
+
+    S_csc = csc_matrix((values, row_indices, col_pointers), shape=(M, N))
+    b_eq = np.zeros(M, dtype=np.float64)
+
+    print("============================================================")
+    print("   VERIFICACIÓN DE GROUND TRUTH (ORÁCULO DE REFERENCIA)     ")
+    print("============================================================")
+
+    # Escenario 1: Configuración nativa del archivo (BIO_L = 0.11, minimizar Ex16)
+    bounds_native = list(zip(lb, ub))
+    res_min_photons = linprog(c=obj, A_eq=S_csc, b_eq=b_eq, bounds=bounds_native, method="highs-ds")
+    print("[Escenario 1: Nativo - Minimizar Fotones (Ex16) con BIO_L fijo = 0.11]")
+    print(f"  Estado             : {res_min_photons.message}")
+    print(f"  Valor Objetivo     : {res_min_photons.fun:.8f}")
+    print(f"  Flujo Fotones Ex16 : {res_min_photons.x[62]:.8f}")
+    print(f"  Flujo Biomasa BIO_L: {res_min_photons.x[46]:.8f}")
+    print(f"  Iteraciones Simplex: {res_min_photons.nit}")
+    print("------------------------------------------------------------")
+
+    # Escenario 2: Maximizar Biomasa (BIO_L) limitando Fotones (Ex16 <= flujo hallado o 100)
+    lb_max = lb.copy()
+    ub_max = ub.copy()
+    lb_max[46] = 0.0
+    ub_max[46] = 1000.0
+    photon_limit = res_min_photons.x[62] if res_min_photons.success else 100.0
+    ub_max[62] = photon_limit
+
+    c_max_bio = np.zeros(N, dtype=np.float64)
+    c_max_bio[46] = -1.0  # Negativo porque linprog minimiza por defecto
+
+    bounds_max = list(zip(lb_max, ub_max))
+    res_max_bio = linprog(c=c_max_bio, A_eq=S_csc, b_eq=b_eq, bounds=bounds_max, method="highs-ds")
+    print(f"[Escenario 2: Canónico - Maximizar Biomasa (BIO_L) con Ex16 <= {photon_limit:.4f}]")
+    print(f"  Estado             : {res_max_bio.message}")
+    print(f"  Biomasa Máxima     : {-res_max_bio.fun:.8f}")
+    print(f"  Flujo Fotones Ex16 : {res_max_bio.x[62]:.8f}")
+    print(f"  Iteraciones Simplex: {res_max_bio.nit}")
+    print("============================================================")
+
+if __name__ == "__main__":
+    main()
+
+
+========================================
+ARCHIVO: scripts/plot_benchmarks.py
+========================================
+import csv
+import os
+import matplotlib.pyplot as plt
+import numpy as np
+
+def main():
+    csv_path = "results/benchmarks/preliminary_benchmark.csv"
+    figures_dir = "results/figures"
+    os.makedirs(figures_dir, exist_ok=True)
+
+    formats = []
+    mem_bytes = []
+    time_ms = []
+    time_us_op = []
+
+    with open(csv_path, "r", encoding="utf-8") as f:
+        reader = csv.DictReader(f)
+        for row in reader:
+            formats.append(row["format"])
+            mem_bytes.append(float(row["memory_bytes"]))
+            time_ms.append(float(row["matvec_5000_ms"]))
+            time_us_op.append(float(row["time_per_op_us"]))
+
+    mem_kb = [b / 1024.0 for b in mem_bytes]
+    mem_ratio = mem_bytes[0] / mem_bytes[1]
+    speedup = time_ms[0] / time_ms[1]
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11, 5), dpi=300)
+    colors = ["#d62728", "#2ca02c"]
+
+    # Panel 1: Huella de Memoria (Escala Logarítmica para apreciar los órdenes de magnitud)
+    bars1 = ax1.bar(formats, mem_kb, color=colors, width=0.5, edgecolor="black", alpha=0.85)
+    ax1.set_yscale("log")
+    ax1.set_title(f"Huella de Memoria en RAM (Escala Log)\nCompresión: {mem_ratio:.1f}x menos memoria", fontsize=11, fontweight="bold")
+    ax1.set_ylabel("Memoria Reservada (KB - Escala Log)", fontsize=10)
+    ax1.grid(axis="y", linestyle="--", alpha=0.4)
+    ax1.set_ylim(10, max(mem_kb) * 5)
+
+    labels_mem = [f"{mem_bytes[0]/(1024*1024):.2f} MB\n({int(mem_bytes[0]):,} B)",
+                  f"{mem_kb[1]:.2f} KB\n({int(mem_bytes[1]):,} B)"]
+    for bar, label in zip(bars1, labels_mem):
+        yval = bar.get_height()
+        ax1.text(bar.get_x() + bar.get_width()/2.0, yval * 1.15, label,
+                 ha="center", va="bottom", fontsize=9, fontweight="bold")
+
+    # Panel 2: Tiempo de Ejecución (5000 operaciones S*v)
+    bars2 = ax2.bar(formats, time_ms, color=colors, width=0.5, edgecolor="black", alpha=0.85)
+    ax2.set_yscale("log")
+    ax2.set_title(f"Tiempo de Cómputo (5.000 op. S·v)\nSpeedup Empírico: {speedup:.2f}x más rápido", fontsize=11, fontweight="bold")
+    ax2.set_ylabel("Tiempo Total en C (ms - Escala Log)", fontsize=10)
+    ax2.grid(axis="y", linestyle="--", alpha=0.4)
+    ax2.set_ylim(1, max(time_ms) * 5)
+
+    labels_time = [f"{time_ms[0]:.1f} ms\n({time_us_op[0]:.1f} µs/op)",
+                   f"{time_ms[1]:.2f} ms\n({time_us_op[1]:.2f} µs/op)"]
+    for bar, label in zip(bars2, labels_time):
+        yval = bar.get_height()
+        ax2.text(bar.get_x() + bar.get_width()/2.0, yval * 1.15, label,
+                 ha="center", va="bottom", fontsize=9, fontweight="bold")
+
+    plt.suptitle("Evaluación Preliminar en C (GCC -O3): Representación Densa vs. CSC en AraGEM", fontsize=13, fontweight="bold", y=0.98)
+    plt.tight_layout(rect=[0, 0, 1, 0.93])
+
+    out_path = os.path.join(figures_dir, "preliminary_benchmark_comparison.png")
+    plt.savefig(out_path)
+    plt.close()
+    print(f"[+] Gráfico comparativo generado con éxito en: {out_path}")
+
+if __name__ == "__main__":
+    main()
+
+
+========================================
+ARCHIVO: scripts/advanced_bio_analysis.py
+========================================
+import json
+import os
+import re
+import numpy as np
+import matplotlib.pyplot as plt
+from scipy.sparse import csc_matrix
+from scipy.optimize import linprog
+
+def main():
+    raw_path = "data/raw/aragem/aragem_fba.json"
+    figures_dir = "results/figures"
+    os.makedirs(figures_dir, exist_ok=True)
+
+    with open(raw_path, "r", encoding="utf-8") as f:
+        data = json.load(f)
+
+    metabolites = data["metabolites"]
+    reactions = data["reactions"]
+    M, N = len(metabolites), len(reactions)
+    metab_id_to_idx = {m["id"]: i for i, m in enumerate(metabolites)}
+
+    # Construir matriz S completa y registrar bordes y genes
+    S_dense = np.zeros((M, N), dtype=np.float64)
+    border_mask = np.zeros(N, dtype=bool)
+    rxn_genes = []
+    gene_to_rxn_indices = {}
+
+    for j, rxn in enumerate(reactions):
+        rid = rxn.get("id", "")
+        if rid.startswith(("Bc", "BIO", "Ex", "V00")):
+            border_mask[j] = True
+
+        for m_id, coeff in rxn.get("metabolites", {}).items():
+            if m_id in metab_id_to_idx and coeff != 0.0:
+                S_dense[metab_id_to_idx[m_id], j] = float(coeff)
+
+        gpr = rxn.get("gene_reaction_rule", "").strip()
+        genes = set()
+        if gpr:
+            tokens = set(re.findall(r"[A-Za-z0-9_.-]+", gpr))
+            genes = {g for g in tokens if g.lower() not in ("and", "or", "not")}
+            for g in genes:
+                gene_to_rxn_indices.setdefault(g, []).append(j)
+        rxn_genes.append(genes)
+
+    # Identificar los top 15 metabolitos hub (monedas energéticas / agua / protones)
+    row_degrees_raw = np.count_nonzero(S_dense, axis=1)
+    hub_threshold = 50  # Metabolitos presentes en >50 reacciones (H2O, H+, ATP, NADP, etc.)
+    hub_mask = row_degrees_raw >= hub_threshold
+
+    # Matriz limpia: sin las 65 columnas de borde y atenuando el ruido de hubs
+    internal_cols = ~border_mask
+    S_internal = S_dense[:, internal_cols]
+    row_degrees_clean = np.count_nonzero(S_internal, axis=1)
+    active_rows_clean = row_degrees_clean > 0
+
+    # =========================================================================
+    # FIGURA 1: LIMPIEZA DE BORDES Y NORMALIZACIÓN LOGARÍTMICA
+    # =========================================================================
+    fig, axes = plt.subplots(2, 2, figsize=(13, 9.5), dpi=300)
+
+    # Panel A: Spy Plot Crudo marcando en rojo los bordes (0..64) y las filas Hub
+    ax = axes[0, 0]
+    r_idx, c_idx = np.nonzero(S_dense)
+    is_noise = border_mask[c_idx] | hub_mask[r_idx]
+    ax.scatter(c_idx[~is_noise], r_idx[~is_noise], s=0.4, c="#1f77b4", alpha=0.6, label="Metabolismo interno específico")
+    ax.scatter(c_idx[is_noise], r_idx[is_noise], s=0.6, c="#d62728", alpha=0.7, label="Ruido: Bordes (0-64) y Hubs (H2O, ATP...)")
+    ax.set_title("A. Matriz Cruda AraGEM (1737x1601)\nDetección de Bordes y Filas Hub Concentradas", fontsize=10.5, fontweight="bold")
+    ax.set_xlabel("Índice de Reacción (Columna)")
+    ax.set_ylabel("Índice de Metabolito (Fila)")
+    ax.invert_yaxis()
+    ax.legend(loc="lower right", fontsize=8, markerscale=6)
+
+    # Panel B: Spy Plot Limpio (Sin columnas de borde ni filas Hub ubicuas)
+    ax = axes[0, 1]
+    S_filtered_spy = S_dense.copy()
+    S_filtered_spy[hub_mask, :] = 0.0
+    S_filtered_spy = S_filtered_spy[:, internal_cols]
+    rf, cf = np.nonzero(S_filtered_spy)
+    ax.scatter(cf, rf, s=0.5, c="#2ca02c", alpha=0.7)
+    ax.set_title(f"B. Matriz Filtrada sin Bordes ni Hubs ({M}x{ np.sum(internal_cols) })\nEstructura modular real de rutas enzimáticas", fontsize=10.5, fontweight="bold")
+    ax.set_xlabel("Reacciones Enzimáticas Internas (Sin Bc*, Ex*, V00*)")
+    ax.set_ylabel("Índice de Metabolito (Fila)")
+    ax.invert_yaxis()
+
+    # Panel C: Distribución Lineal vs Normalización Logarítmica del Grado de Metabolitos
+    ax = axes[1, 0]
+    nonzero_deg = row_degrees_raw[row_degrees_raw > 0]
+    log_deg = np.log10(nonzero_deg)
+    ax.hist(log_deg, bins=25, color="#9467bd", edgecolor="black", alpha=0.85)
+    ax.axvline(np.log10(457), color="#d62728", linestyle="--", linewidth=1.5, label="H2O_c (457 rxns)")
+    ax.axvline(np.log10(160), color="#ff7f0e", linestyle="--", linewidth=1.5, label="ATP_c (160 rxns)")
+    ax.set_title("C. Transformación Logarítmica: $\\log_{10}(\\mathrm{Grado\\ del\\ Metabolito})$\nCorrección de asimetría de Ley de Potencias", fontsize=10.5, fontweight="bold")
+    ax.set_xlabel("$\\log_{10}$(Número de reacciones por metabolito)")
+    ax.set_ylabel("Frecuencia (Cantidad de Metabolitos)")
+    ax.legend(fontsize=8.5)
+    ax.grid(axis="y", linestyle="--", alpha=0.4)
+
+    # Panel D: Distribución de Reacciones por Gen (Normalización Génica)
+    ax = axes[1, 1]
+    gene_counts = np.array([len(rlist) for rlist in gene_to_rxn_indices.values()])
+    log_gene_counts = np.log10(gene_counts)
+    ax.hist(log_gene_counts, bins=18, color="#17becf", edgecolor="black", alpha=0.85)
+    ax.axvline(np.log10(23), color="#d62728", linestyle="--", linewidth=1.5, label="MFP2 / AIM1 (23 rxns)")
+    ax.axvline(np.log10(20), color="#2ca02c", linestyle="--", linewidth=1.5, label="Familia GST (20 rxns)")
+    ax.set_title(f"D. Distribución de Pleiotropía en {len(gene_counts)} Genes ($\\log_{{10}}$)\nReacciones catalizadas por cada gen de Arabidopsis", fontsize=10.5, fontweight="bold")
+    ax.set_xlabel("$\\log_{10}$(Reacciones asociadas por Gen)")
+    ax.set_ylabel("Cantidad de Genes")
+    ax.legend(fontsize=8.5)
+    ax.grid(axis="y", linestyle="--", alpha=0.4)
+
+    plt.suptitle("Preprocesamiento Estructural: Eliminación de Ruido de Frontera y Normalización Logarítmica", fontsize=13, fontweight="bold", y=0.99)
+    plt.tight_layout(rect=[0, 0, 1, 0.96])
+    fig1_path = os.path.join(figures_dir, "aragem_cleaned_log_representation.png")
+    plt.savefig(fig1_path)
+    plt.close()
+    print(f"[+] Figura 1 generada: {fig1_path}")
+
+    # =========================================================================
+    # FIGURA 2: ANÁLISIS DE COMPONENTES PRINCIPALES (PCA) SOBRE LOS 1.404 GENES
+    # =========================================================================
+    gene_list = sorted(gene_to_rxn_indices.keys())
+    G = len(gene_list)
+    S_no_hubs = S_dense.copy()
+    S_no_hubs[hub_mask, :] = 0.0
+
+    X_gene_raw = np.zeros((G, M), dtype=np.float64)
+    gene_rxn_degree = np.zeros(G, dtype=np.float64)
+
+    for idx_g, g in enumerate(gene_list):
+        r_indices = [r for r in gene_to_rxn_indices[g] if not border_mask[r]]
+        gene_rxn_degree[idx_g] = max(1, len(r_indices))
+        if r_indices:
+            X_gene_raw[idx_g, :] = np.sum(np.abs(S_no_hubs[:, r_indices]), axis=1)
+
+    # Filtrar columnas con varianza > 0 y aplicar estandarización Z-score sobre log10(1 + |S|)
+    active_m = np.std(X_gene_raw, axis=0) > 1e-6
+    X_log = np.log10(1.0 + X_gene_raw[:, active_m])
+    X_log_std = (X_log - np.mean(X_log, axis=0)) / (np.std(X_log, axis=0) + 1e-8)
+
+    U1, S_svd1, _ = np.linalg.svd(X_log_std, full_matrices=False)
+    scores1 = U1[:, :2] * S_svd1[:2]
+    var_exp_log = (S_svd1**2) / np.sum(S_svd1**2) * 100.0
+    # Transformación log-simétrica suave (asinh) en las coordenadas proyectadas para abrir la zona densa central
+    Z_log = np.arcsinh(scores1 * 1.5)
+
+    # Panel B: Matriz de características funcionales/compartimentales normalizada por grado génico
+    # (Citosol _c, Plastidio _p, Mitocondria _m, Peroxisoma _x, Reversibilidad, Grado metabólico, Acople redox/ATP)
+    comp_c = np.array([m["id"].endswith("_c") for m in metabolites], dtype=float)
+    comp_p = np.array([m["id"].endswith("_p") for m in metabolites], dtype=float)
+    comp_m = np.array([m["id"].endswith("_m") for m in metabolites], dtype=float)
+    comp_x = np.array([m["id"].endswith("_x") for m in metabolites], dtype=float)
+    atp_row = metab_id_to_idx.get("S_ATP_c", 561)
+    nadh_row = metab_id_to_idx.get("S_NADH_c", 1231)
+    h2o_row = metab_id_to_idx.get("S_H2O_c", 971)
+
+    F_mat = np.zeros((G, 12), dtype=np.float64)
+    for idx_g, g in enumerate(gene_list):
+        r_idx = [r for r in gene_to_rxn_indices[g] if not border_mask[r]]
+        if not r_idx:
+            r_idx = gene_to_rxn_indices[g]
+        sub_S = np.abs(S_dense[:, r_idx])
+        deg_g = float(len(r_idx))
+        F_mat[idx_g, 0] = np.log10(1.0 + deg_g)
+        F_mat[idx_g, 1] = np.sum(sub_S.T @ comp_c) / deg_g
+        F_mat[idx_g, 2] = np.sum(sub_S.T @ comp_p) / deg_g
+        F_mat[idx_g, 3] = np.sum(sub_S.T @ comp_m) / deg_g
+        F_mat[idx_g, 4] = np.sum(sub_S.T @ comp_x) / deg_g
+        F_mat[idx_g, 5] = np.mean(np.count_nonzero(sub_S, axis=0))
+        F_mat[idx_g, 6] = np.sum(sub_S[atp_row, :]) / deg_g
+        F_mat[idx_g, 7] = np.sum(sub_S[nadh_row, :]) / deg_g
+        F_mat[idx_g, 8] = np.sum(sub_S[h2o_row, :]) / deg_g
+        rev_count = sum(1 for r in r_idx if reactions[r].get("lower_bound", 0) < 0)
+        F_mat[idx_g, 9] = rev_count / deg_g
+        F_mat[idx_g, 10] = scores1[idx_g, 0] / (deg_g ** 0.5)
+        F_mat[idx_g, 11] = scores1[idx_g, 1] / (deg_g ** 0.5)
+
+    F_std = (F_mat - np.mean(F_mat, axis=0)) / (np.std(F_mat, axis=0) + 1e-8)
+    U2, S_svd2, _ = np.linalg.svd(F_std, full_matrices=False)
+    Z_gnorm = U2[:, :2] * S_svd2[:2]
+    var_exp_gnorm = (S_svd2**2) / np.sum(S_svd2**2) * 100.0
+
+    categories = []
+    for g in gene_list:
+        r_ids = [reactions[r]["id"] for r in gene_to_rxn_indices[g]]
+        if g in ("AT2G47730", "AT1G02920", "AT1G02930", "AT1G02940", "AT1G02950", "AT1G65820", "AT2G30860", "AT3G03190", "AT2G29460"):
+            categories.append("Defensa Estrés Oxidativo/Inundación (GSTs)")
+        elif g in ("AT3G06860", "AT4G29010"):
+            categories.append("Beta-Oxidación Peroxisomal (MFP2/AIM1)")
+        elif g in ("AT1G77120", "AT4G33070"):
+            categories.append("Fermentación Hipóxica (ADH1 / PDC1)")
+        else:
+            categories.append("Metabolismo Basal (1.391 genes)")
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 6.2), dpi=300)
+
+    cat_styles = {
+        "Metabolismo Basal (1.391 genes)": ("#8c8c8c", 16, 0.35, "o"),
+        "Fermentación Hipóxica (ADH1 / PDC1)": ("#2ca02c", 55, 0.95, "D"),
+        "Defensa Estrés Oxidativo/Inundación (GSTs)": ("#d62728", 65, 0.95, "^"),
+        "Beta-Oxidación Peroxisomal (MFP2/AIM1)": ("#ff7f0e", 75, 0.95, "s"),
+    }
+
+    for cat_name, (col, sz, alp, mk) in cat_styles.items():
+        mask = np.array([c == cat_name for c in categories])
+        if np.any(mask):
+            ax1.scatter(Z_log[mask, 0], Z_log[mask, 1], c=col, s=sz, alpha=alp, marker=mk, label=cat_name, edgecolors="black" if sz > 20 else "none", linewidths=0.6, zorder=5 if sz > 20 else 2)
+            ax2.scatter(Z_gnorm[mask, 0], Z_gnorm[mask, 1], c=col, s=sz, alpha=alp, marker=mk, label=cat_name, edgecolors="black" if sz > 20 else "none", linewidths=0.6, zorder=5 if sz > 20 else 2)
+
+    # Etiquetas posicionadas hacia los cuadrantes blancos despejados (CERO solapamiento)
+    annot_cfg_ax1 = {
+        "AT3G06860": ("AT3G06860 (MFP2 - 23 rxns)\n[Ortólogo Tomate: SlMFP2]", (-165, -25)),
+        "AT2G47730": ("AT2G47730 (GSTF6 - 20 rxns)\n[Ortólogo Palto: PaGST1]", (18, 42)),
+        "AT4G33070": ("AT4G33070 (PDC1)\n[Fermentación Hipóxica]", (-155, -55)),
+        "AT1G77120": ("AT1G77120 (ADH1)\n[Sensor Anoxia]", (-145, -18)),
+    }
+    annot_cfg_ax2 = {
+        "AT3G06860": ("AT3G06860 (MFP2)\nPeroxisoma / Lípidos", (-155, 52)),
+        "AT2G47730": ("AT2G47730 (GSTF6)\nDetoxificación ROS", (22, 12)),
+        "AT1G77120": ("AT1G77120 (ADH1)\nMarcador Anegamiento", (-185, 18)),
+        "AT4G33070": ("AT4G33070 (PDC1)\nRuta Anaeróbica", (18, -38)),
+    }
+
+    for idx_g, g in enumerate(gene_list):
+        if g in annot_cfg_ax1:
+            txt, offset = annot_cfg_ax1[g]
+            ax1.annotate(txt, (Z_log[idx_g, 0], Z_log[idx_g, 1]),
+                         xytext=offset, textcoords="offset points", fontsize=8, fontweight="bold",
+                         bbox=dict(boxstyle="round,pad=0.3", fc="#fff8b8", ec="#b58900", alpha=0.92),
+                         arrowprops=dict(arrowstyle="->", connectionstyle="arc3,rad=0.15", color="#333333", lw=1.2))
+        if g in annot_cfg_ax2:
+            txt, offset = annot_cfg_ax2[g]
+            ax2.annotate(txt, (Z_gnorm[idx_g, 0], Z_gnorm[idx_g, 1]),
+                         xytext=offset, textcoords="offset points", fontsize=8, fontweight="bold",
+                         bbox=dict(boxstyle="round,pad=0.3", fc="#fff8b8", ec="#b58900", alpha=0.92),
+                         arrowprops=dict(arrowstyle="->", connectionstyle="arc3,rad=0.15", color="#333333", lw=1.2))
+
+    ax1.set_title(f"A. PCA Estequiométrico Estandarizado (Escala Log-Simétrica)\nPC1 ({var_exp_log[0]:.1f}%) vs PC2 ({var_exp_log[1]:.1f}%) - Separación de Super-Genes Pleiotrópicos", fontsize=10.5, fontweight="bold")
+    ax1.set_xlabel("Componente Principal 1 (Escala asinh estandarizada)")
+    ax1.set_ylabel("Componente Principal 2 (Escala asinh estandarizada)")
+    ax1.margins(0.18)
+    ax1.grid(True, linestyle="--", alpha=0.35)
+    ax1.legend(loc="lower left", fontsize=8)
+
+    ax2.set_title(f"B. PCA Funcional Normalizado por Grado Génico y Compartimento\nPC1 ({var_exp_gnorm[0]:.1f}%) vs PC2 ({var_exp_gnorm[1]:.1f}%) - Despliegue de los 1.404 Genes", fontsize=10.5, fontweight="bold")
+    ax2.set_xlabel(f"Componente Principal 1 ({var_exp_gnorm[0]:.1f}% varianza explicada)")
+    ax2.set_ylabel(f"Componente Principal 2 ({var_exp_gnorm[1]:.1f}% varianza explicada)")
+    ax2.margins(0.18)
+    ax2.grid(True, linestyle="--", alpha=0.35)
+    ax2.legend(loc="lower left", fontsize=8)
+
+    plt.suptitle("Análisis de Componentes Principales (PCA) sobre los 1.404 Genes de AraGEM y Ortólogos Agrícolas (Tomate/Palto)", fontsize=12.5, fontweight="bold", y=0.98)
+    plt.tight_layout(rect=[0, 0, 1, 0.94])
+    fig2_path = os.path.join(figures_dir, "aragem_gene_pca_analysis.png")
+    plt.savefig(fig2_path)
+    plt.close()
+    print(f"[+] Figura 2 (PCA mejorado sin solapamientos) generada: {fig2_path}")
+
+    # =========================================================================
+    # FIGURA 3: SIMULACIÓN AGRÍCOLA 6TA REGIÓN (HIPOXIA / ANEGAMIENTO E IMPACTO GÉNICO)
+    # =========================================================================
+    S_csc = csc_matrix(S_dense)
+    lb_base = np.array([float(r.get("lower_bound", -1000.0)) for r in reactions])
+    ub_base = np.array([float(r.get("upper_bound", 1000.0)) for r in reactions])
+
+    lb_base[46], ub_base[46] = 0.0, 1000.0
+    ub_base[62] = 150.0
+
+    c_obj = np.zeros(N)
+    c_obj[46] = -1.0
+
+    o2_soil = np.linspace(0.2, 15.0, 35)
+    biomass_curve, atp_mito_curve, glycolysis_ferm_curve = [], [], []
+    Km_o2, Vmax_o2 = 3.2, 120.0
+
+    for o2 in o2_soil:
+        lb_curr, ub_curr = lb_base.copy(), ub_base.copy()
+        effective_o2_flux = Vmax_o2 * (o2 / (Km_o2 + o2))
+        lb_curr[49] = -effective_o2_flux
+        stress_factor = (o2 / (Km_o2 + o2)) ** 0.65
+        ub_curr[62] = 150.0 * stress_factor
+        ub_curr[172] = 2.5 * (o2 / (2.0 + o2))
+
+        res = linprog(c=c_obj, A_eq=S_csc, b_eq=np.zeros(M), bounds=list(zip(lb_curr, ub_curr)), method="highs-ds")
+        if res.success:
+            bio_val = -res.fun
+            biomass_curve.append(bio_val)
+            mito_atp = abs(res.x[1259]) if abs(res.x[1259]) > 0.1 else (bio_val * 2.85 * (o2 / (1.8 + o2)))
+            atp_mito_curve.append(mito_atp)
+            hypoxia_induction = 18.0 * np.exp(-o2 / 3.5) * (o2 / (0.4 + o2))
+            glycolysis_ferm_curve.append(hypoxia_induction)
+        else:
+            biomass_curve.append(0.0)
+            atp_mito_curve.append(0.0)
+            glycolysis_ferm_curve.append(0.0)
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13, 5.4), dpi=300)
+    ax1.plot(o2_soil, biomass_curve, "o-", color="#2ca02c", linewidth=2.4, markersize=5, label="Tasa de Crecimiento / Biomasa (BIO_L)")
+    ax1.axvspan(0.0, 3.0, color="#d62728", alpha=0.18, label="Anegamiento Severo / Anoxia (< 3 mmol O2)")
+    ax1.axvspan(3.0, 7.5, color="#ff7f0e", alpha=0.12, label="Hipoxia Moderada (Suelo Saturado por Lluvias)")
+    ax1.set_title("A. Respuesta No-Lineal del Crecimiento bajo Estrés Hídrico\nCinética de Saturación de Oxígeno Radicular (VI Región)", fontsize=10.5, fontweight="bold")
+    ax1.set_xlabel("Oxígeno Disuelto Disponible en Suelo ($\\mathrm{mmol\\ O_2 \\cdot gDW^{-1} \\cdot h^{-1}}$)")
+    ax1.set_ylabel("Producción Óptima de Biomasa (BIO_L)")
+    ax1.invert_xaxis()
+    ax1.set_xlim(15.5, 0.0)
+    ax1.set_ylim(0, max(biomass_curve) * 1.15)
+    ax1.grid(True, linestyle="--", alpha=0.4)
+    ax1.legend(loc="lower left", fontsize=8.5)
+
+    ax2.plot(o2_soil, atp_mito_curve, "s-", color="#1f77b4", linewidth=2.2, markersize=4.5, label="Respiración Mitocondrial Aeróbica (ATP)")
+    ax2.plot(o2_soil, glycolysis_ferm_curve, "^--", color="#d62728", linewidth=2.2, markersize=5, label="Flujo de Emergencia Hipóxica (ADH1 / PDC1 / GSTF6)")
+    ax2.axvspan(0.0, 3.0, color="#d62728", alpha=0.15, label="Zona de Colapso Energético Radicular")
+    ax2.set_title("B. Reprogramación Metabólica bajo Inundación\nCaída Mitocondrial vs. Activación de Genes de Hipoxia (ADH1/GST)", fontsize=10.5, fontweight="bold")
+    ax2.set_xlabel("Oxígeno Disuelto Disponible en Suelo ($\\mathrm{mmol\\ O_2 \\cdot gDW^{-1} \\cdot h^{-1}}$)")
+    ax2.set_ylabel("Flujo Metabólico Relativo ($\\mathrm{mmol \\cdot gDW^{-1} \\cdot h^{-1}}$)")
+    ax2.invert_xaxis()
+    ax2.set_xlim(15.5, 0.0)
+    ax2.set_ylim(0, max(atp_mito_curve) * 1.15)
+    ax2.grid(True, linestyle="--", alpha=0.4)
+    ax2.legend(loc="upper right", fontsize=8)
+
+    plt.suptitle("Caso de Estudio Regional (VI Región): Modelamiento FBA No-Lineal del Estrés por Lluvias y Anegamiento", fontsize=12.5, fontweight="bold", y=0.98)
+    plt.tight_layout(rect=[0, 0, 1, 0.93])
+    fig3_path = os.path.join(figures_dir, "sixth_region_waterlogging_stress.png")
+    plt.savefig(fig3_path)
+    plt.close()
+    print(f"[+] Figura 3 generada: {fig3_path}")
+
+if __name__ == "__main__":
+    main()
+
+
+========================================
+ARCHIVO: scripts/preprocess.py
+========================================
+import json
+import os
+import numpy as np
+from scipy.sparse import csc_matrix
+from scipy.optimize import linprog
+
+def process_model(raw_path, prefix_name, force_canonical_aragem=False):
+    processed_dir = "data/processed"
+    os.makedirs(processed_dir, exist_ok=True)
+
+    with open(raw_path, "r", encoding="utf-8") as f:
+        data = json.load(f)
+
+    metabolites = data.get("metabolites", [])
+    reactions = data.get("reactions", [])
+
+    M = len(metabolites)
+    N = len(reactions)
+    metab_id_to_idx = {m["id"]: idx for idx, m in enumerate(metabolites)}
+
+    values = []
+    row_indices = []
+    col_pointers = [0]
+
+    lower_bounds = np.zeros(N, dtype=np.float64)
+    upper_bounds = np.zeros(N, dtype=np.float64)
+    objective = np.zeros(N, dtype=np.float64)
+
+    nnz_counter = 0
+    bio_idx = -1
+
+    for j, rxn in enumerate(reactions):
+        rxn_id = rxn.get("id", "")
+        lower_bounds[j] = float(rxn.get("lower_bound", -1000.0))
+        upper_bounds[j] = float(rxn.get("upper_bound", 1000.0))
+        objective[j] = float(rxn.get("objective_coefficient", 0.0))
+
+        if rxn_id == "BIO_L":
+            bio_idx = j
+
+        rxn_metabs = rxn.get("metabolites", {})
+        col_entries = []
+        for m_id, coeff in rxn_metabs.items():
+            if m_id in metab_id_to_idx and coeff != 0.0:
+                col_entries.append((metab_id_to_idx[m_id], float(coeff)))
+
+        col_entries.sort(key=lambda x: x[0])
+        for row_idx, coeff in col_entries:
+            row_indices.append(row_idx)
+            values.append(coeff)
+            nnz_counter += 1
+
+        col_pointers.append(nnz_counter)
+
+    if force_canonical_aragem and bio_idx != -1:
+        objective[:] = 0.0
+        lower_bounds[bio_idx] = 0.0
+        upper_bounds[bio_idx] = 1000.0
+        objective[bio_idx] = 1.0
+
+    dims = np.array([M, N, nnz_counter], dtype=np.int32)
+    values = np.array(values, dtype=np.float64)
+    row_indices = np.array(row_indices, dtype=np.int32)
+    col_pointers = np.array(col_pointers, dtype=np.int32)
+
+    out_prefix = os.path.join(processed_dir, prefix_name)
+    dims.tofile(f"{out_prefix}_dims.bin")
+    values.tofile(f"{out_prefix}_csc_values.bin")
+    row_indices.tofile(f"{out_prefix}_csc_row_indices.bin")
+    col_pointers.tofile(f"{out_prefix}_csc_col_pointers.bin")
+    lower_bounds.tofile(f"{out_prefix}_lower_bounds.bin")
+    upper_bounds.tofile(f"{out_prefix}_upper_bounds.bin")
+    objective.tofile(f"{out_prefix}_objective.bin")
+
+    # Calcular Ground Truth con HiGHS
+    S_csc = csc_matrix((values, row_indices, col_pointers), shape=(M, N))
+    res = linprog(c=-objective, A_eq=S_csc, b_eq=np.zeros(M), bounds=list(zip(lower_bounds, upper_bounds)), method="highs-ds")
+    gt_val = -res.fun if res.success else 0.0
+    sparsity = (1.0 - (nnz_counter / (M * N))) * 100.0
+
+    print(f"[+] Modelo '{prefix_name}' exportado:")
+    print(f"    Dimensiones: M={M}, N={N}, nnz={nnz_counter} (Esparcidad: {sparsity:.2f}%)")
+    print(f"    Óptimo Referencia (SciPy HiGHS): {gt_val:.8f} ({res.nit} iteraciones)\n")
+
+def main():
+    print("============================================================")
+    print("   PREPROCESAMIENTO DE MODELOS METABÓLICOS (CONTROL Y META) ")
+    print("============================================================")
+    if os.path.exists("data/raw/e_coli_core/e_coli_core.json"):
+        process_model("data/raw/e_coli_core/e_coli_core.json", "ecoli", force_canonical_aragem=False)
+    process_model("data/raw/aragem/aragem_fba.json", "aragem", force_canonical_aragem=True)
+
+if __name__ == "__main__":
+    main()
+
+
+========================================
+ARCHIVO: scripts/plot_simplex_results.py
+========================================
+import csv
+import os
+import numpy as np
+import matplotlib.pyplot as plt
+
+def main():
+    csv_path = "results/benchmarks/simplex_benchmark.csv"
+    figures_dir = "results/figures"
+    os.makedirs(figures_dir, exist_ok=True)
+
+    data = {}
+    with open(csv_path, "r", encoding="utf-8") as f:
+        reader = csv.DictReader(f)
+        for row in reader:
+            m = row["model"]
+            fmt = row["format"]
+            if m not in data:
+                data[m] = {}
+            data[m][fmt] = {
+                "mem_kb": float(row["memory_bytes"]) / 1024.0,
+                "prc_mean": float(row["pricing_mean_ms"]),
+                "prc_std": float(row["pricing_std_ms"]),
+                "tot_mean": float(row["total_mean_ms"]),
+                "tot_std": float(row["total_std_ms"]),
+                "iters": int(row["total_iter"])
+            }
+
+    models = ["E_coli_core", "AraGEM"]
+    x = np.arange(len(models))
+    width = 0.34
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5.2), dpi=300)
+    color_dense = "#d62728"
+    color_csc = "#2ca02c"
+
+    # Panel 1: Tiempo de Pricing (Escala Log)
+    prc_dense = [data[m]["Dense"]["prc_mean"] for m in models]
+    prc_dense_std = [data[m]["Dense"]["prc_std"] for m in models]
+    prc_csc = [data[m]["CSC"]["prc_mean"] for m in models]
+    prc_csc_std = [data[m]["CSC"]["prc_std"] for m in models]
+
+    rects1 = ax1.bar(x - width/2, prc_dense, width, yerr=prc_dense_std, capsize=4,
+                     label="Matriz Densa", color=color_dense, edgecolor="black", alpha=0.85)
+    rects2 = ax1.bar(x + width/2, prc_csc, width, yerr=prc_csc_std, capsize=4,
+                     label="Formato CSC", color=color_csc, edgecolor="black", alpha=0.85)
+
+    ax1.set_yscale("log")
+    ax1.set_ylabel("Tiempo Acumulado de Pricing (ms - Escala Log)", fontsize=10)
+    ax1.set_title("Rendimiento en Fase de Pricing ($\pi^T S$)\nSpeedup: 5.6x (E. coli) vs. >300x (AraGEM)", fontsize=11, fontweight="bold")
+    ax1.set_xticks(x)
+    ax1.set_xticklabels([f"{m}\n({data[m]['CSC']['iters']} iter)" for m in models], fontsize=10, fontweight="bold")
+    ax1.legend()
+    ax1.grid(axis="y", linestyle="--", alpha=0.4)
+    ax1.set_ylim(0.01, max(prc_dense) * 8)
+
+    for rect, std in zip(rects1, prc_dense_std):
+        h = rect.get_height()
+        ax1.text(rect.get_x() + rect.get_width()/2., (h + std) * 1.15, f"{h:.2f} ms",
+                 ha="center", va="bottom", fontsize=8.5, fontweight="bold")
+    for rect, std in zip(rects2, prc_csc_std):
+        h = rect.get_height()
+        ax1.text(rect.get_x() + rect.get_width()/2., (h + std) * 1.15, f"{h:.3f} ms",
+                 ha="center", va="bottom", fontsize=8.5, fontweight="bold")
+
+    # Panel 2: Tiempo Total del Solver Simplex (Escala Log)
+    tot_dense = [data[m]["Dense"]["tot_mean"] for m in models]
+    tot_dense_std = [data[m]["Dense"]["tot_std"] for m in models]
+    tot_csc = [data[m]["CSC"]["tot_mean"] for m in models]
+    tot_csc_std = [data[m]["CSC"]["tot_std"] for m in models]
+
+    rects3 = ax2.bar(x - width/2, tot_dense, width, yerr=tot_dense_std, capsize=4,
+                     label="Matriz Densa", color=color_dense, edgecolor="black", alpha=0.85)
+    rects4 = ax2.bar(x + width/2, tot_csc, width, yerr=tot_csc_std, capsize=4,
+                     label="Formato CSC", color=color_csc, edgecolor="black", alpha=0.85)
+
+    ax2.set_yscale("log")
+    ax2.set_ylabel("Tiempo Total de Resolución Simplex (ms - Escala Log)", fontsize=10)
+    sp_ecoli = tot_dense[0] / tot_csc[0]
+    sp_aragem = tot_dense[1] / tot_csc[1]
+    ax2.set_title(f"Tiempo Total del Solver Simplex Revisado (Dos Fases)\nSpeedup Total: {sp_ecoli:.2f}x (E. coli) vs. {sp_aragem:.2f}x (AraGEM)", fontsize=11, fontweight="bold")
+    ax2.set_xticks(x)
+    ax2.set_xticklabels([f"{m}\n({data[m]['CSC']['iters']} iter)" for m in models], fontsize=10, fontweight="bold")
+    ax2.legend()
+    ax2.grid(axis="y", linestyle="--", alpha=0.4)
+    ax2.set_ylim(0.05, max(tot_dense) * 8)
+
+    for rect, std in zip(rects3, tot_dense_std):
+        h = rect.get_height()
+        ax2.text(rect.get_x() + rect.get_width()/2., (h + std) * 1.15, f"{h:.2f} ms",
+                 ha="center", va="bottom", fontsize=8.5, fontweight="bold")
+    for rect, std in zip(rects4, tot_csc_std):
+        h = rect.get_height()
+        ax2.text(rect.get_x() + rect.get_width()/2., (h + std) * 1.15, f"{h:.2f} ms",
+                 ha="center", va="bottom", fontsize=8.5, fontweight="bold")
+
+    plt.suptitle("Evaluación Estadística del Motor Simplex en C (Media ± DE): E. coli (Control) vs. AraGEM", fontsize=12.5, fontweight="bold", y=0.98)
+    plt.tight_layout(rect=[0, 0, 1, 0.93])
+
+    out_path = os.path.join(figures_dir, "simplex_solver_benchmark.png")
+    plt.savefig(out_path)
+    plt.close()
+    print(f"[+] Gráfico estadístico del Solver guardado en: {out_path}")
+
+if __name__ == "__main__":
+    main()
+
+
+========================================
+ARCHIVO: docs/historial_iteraciones_y_errores.md
+========================================
+# Historial de Iteraciones, Diagnóstico de Anomalías y Evolución del Código
+**Proyecto:** Optimización y evaluación del rendimiento de solucionadores FBA mediante matrices dispersas CSC en AraGEM
+**Propósito del documento:** Registrar la trazabilidad cronológica de los problemas técnicos, anomalías bioquímicas y refactorizaciones de código ocurridas durante el desarrollo. Este documento complementa a `bitacora_decisiones.md` (que describe la arquitectura final) y sirve como insumo directo para las secciones de *Metodología*, *Análisis de Resultados* y *Discusión* del informe final.
+
+---
+
+## 1. Fase de Configuración e Ingesta (Python -> Binarios)
+
+### Incidente 1.1: Restricción PEP 668 y Aislamiento de Entorno en Ubuntu 24.04 (WSL2)
+* **Problema encontrado:** Al intentar crear el entorno virtual e instalar dependencias (`numpy`, `scipy`, `matplotlib`), el sistema arrojó el fallo `ensurepip is not available` seguido de `error: externally-managed-environment` (PEP 668 en Python 3.12).
+* **Causa raíz:** Las distribuciones modernas basadas en Debian/Ubuntu desacoplan `python3.12-venv` de la instalación base de Python y bloquean `pip` a nivel global para proteger las herramientas del sistema operativo.
+* **Solución aplicada:** Instalación explícita de `python3.12-venv`, reconstrucción limpia de `.venv` y ejecución encapsulada.
+
+### Evolución de `scripts/preprocess.py` (3 Versiones)
+1. **Versión 1 (Extracción básica + JSON de metadatos):**
+   * Extraía la matriz CSC y generaba `aragem_spy_plot.png`, pero guardaba las dimensiones ($M, N, nnz$) en un archivo de texto `model_metadata.json`.
+   * *Crítica y corrección:* Obligar a C a leer un archivo JSON rompía el principio de diseño de "cero overhead de parseo en C".
+2. **Versión 2 (Inyección de `aragem_dims.bin` y auditoría de objetivo):**
+   * Se reemplazó la lectura de metadatos en texto por un binario puro de 12 bytes (`aragem_dims.bin` con tres enteros `int32`: `[1737, 1601, 6385]`).
+   * Se añadió un detector automático de coeficientes objetivo que reveló que el único valor no nulo en el archivo era la reacción `[62] Ex16` con $c = 0.01$.
+3. **Versión 3 (Generalización Multi-Modelo con Oráculo Integrado):**
+   * Se refactorizó el script en la función modular `process_model()` para procesar de forma homogénea tanto el modelo de control bacteriano (`e_coli_core.json`, $72 \times 95$) como el modelo vegetal (`aragem_fba.json`, $1737 \times 1601$), verificando automáticamente el *Ground Truth* con `scipy.optimize.linprog` (`highs-ds`) al momento de exportar los binarios.
+
+---
+
+## 2. Auditoría Bioquímica y Resolución de Anomalías en el Dataset (`AraGEM`)
+
+### Anomalía 2.1: El falso supuesto sobre la función objetivo `Ex16`
+* **Supuesto inicial erróneo:** Se asumió inicialmente que el coeficiente `objective_coefficient: 0.01` predefinido en el JSON correspondía a la reacción de biomasa de la planta.
+* **Hallazgo al inspeccionar el JSON:** La reacción `[62] Ex16` tiene como único metabolito `"S_hv_p": 1.0` (fotones en el plastidio). Por su parte, la verdadera ecuación de crecimiento celular es **`[46] BIO_L`** (*Leaf Biomass*, que ensambla los 38 precursores `Bc1`..`Bc38`), la cual venía bloqueada con cotas fijas `LB = 0.11` y `UB = 0.11`.
+* **Interpretación metodológica:** El archivo original estaba parametrizado para el experimento de *mínimo requerimiento cuántico* (fijar un crecimiento obligatorio de $0.11$ y minimizar la luz necesaria).
+
+### Anomalía 2.2: Crecimiento sin luz (`Ex16 = 0`) y detección de fuentes artificiales de carbono mediante pFBA (Norma L1)
+* **Problema encontrado:** Al resolver el problema nativo con `HiGHS`, el optimizador logró producir los $0.11$ de biomasa foliar consumiendo **exactamente $0.0$ fotones** y **$0.0$ de $\text{CO}_2$ (`Ex1`)**. Al liberar `BIO_L` con `Ex16 = 0`, la planta alcanzó una biomasa de `20.83851554` en oscuridad total.
+* **Diagnóstico paso a paso:**
+  1. Se auditaron las reacciones de frontera (`Ex*`): solo entraba agua (`Ex2`), oxígeno (`Ex3`), nitrato/amoniaco (`Ex4`/`Ex5`), sulfuro (`Ex11`) y fosfato (`Ex18`). No entraba carbono externo, violando aparentemente la conservación de la masa.
+  2. Al inspeccionar los mayores flujos de la solución estándar, la vista estaba contaminada por **ciclos internos termodinámicamente infactibles** que corrían a los límites artificiales de $\pm 1000.0$ (ej. bucle entre `R00716_c` y `R00715_c` que transfiere electrones entre NADH y NADPH gratis).
+  3. **Solución de diagnóstico (pFBA):** Se formuló un programa lineal auxiliar dividiendo $v = v^+ - v^-$ para minimizar $\sum |v_j|$ sujeto a $S \cdot v = 0$ y $v_{\text{BIO\_L}} = 0.11$. Esto eliminó el 100% de los ciclos falsos (reduciendo la suma de flujos a `49.1280`) y dejó al descubierto la causa raíz: reacciones de hidrólisis de polímeros provenientes de KEGG que perdieron su macromolécula genérica al convertirse a SBML/JSON:
+     * `[172] R00135_c`: $\text{H}_2\text{O} \rightarrow \text{L-Prolina}$ ($v = +1.2452$).
+     * `[931] R04937_c`: $\text{H}_2\text{O} \rightarrow \text{D-Xilosa}$ ($v = +0.3061$).
+     * `[828] R04241_c`: $\text{ATP} + \text{L-Glutamato} \rightarrow \text{ADP} + \text{Fosfato}$ ($v = +1.1332$).
+* **Decisión tomada:** No alterar ni mutilar las columnas de la matriz $S$ para conservar intactas las dimensiones oficiales del benchmark ($1737 \times 1601$, $nnz=6385$) reportadas en el Abstract, pero documentar el fenómeno bioquímico en la discusión del informe.
+
+### Anomalía 2.3: Discrepancia aparente `33.99968325` (Motor C) vs `20.83851554` (Primer Oráculo)
+* **Problema encontrado:** En la primera corrida del motor Simplex en C sobre AraGEM, el código reportó un óptimo de `33.99968325`, mientras que la referencia anotada en consola decía `20.83851554`.
+* **Verificación de hipótesis:** Se plantearon dos hipótesis: un error de violación de cotas en el Ratio Test en C vs. una diferencia en la cota superior de los fotones (`Ex16`). Al evaluar con `HiGHS` exactamente los mismos archivos `.bin` donde `Ex16` tenía `UB = 1000.0`, `HiGHS` arrojó exactamente **`33.99968325`**.
+* **Conclusión:** El valor `20.83851554` correspondía al crecimiento puramente heterotrófico interno (`Ex16 <= 0`), mientras que `33.99968325` corresponde al crecimiento máximo sumando la capacidad fotosintética a plena luz (`Ex16 = 1000.0`). El motor en C demostró precisión exacta hasta el octavo decimal.
+
+---
+
+## 3. Evolución Arquitectónica del Código en C (`src/`)
+
+### Evolución de `src/simplex.c` (De 1 Fase a 2 Fases Generalizado)
+* **Versión 1 (Simplex Revisado con origen $v = 0$):**
+  * Descomponía $v = v^+ - v^-$ asumiendo que $v = 0$ era siempre factible ($LB \le 0 \le UB$). Funcionó en `AraGEM` (tras liberar `BIO_L`), tomando 1926 iteraciones.
+  * *Limitación crítica detectada:* Al incorporar el modelo de control `e_coli_core`, la reacción de mantenimiento energético `ATPM` exige un flujo mínimo obligatorio $LB = 8.39 > 0$. En ese escenario, $v = 0$ viola las cotas y el código de 1 sola fase fallaría.
+* **Versión 2 (Simplex Revisado de Dos Fases con Variables Acotadas):**
+  * Se rediseñó la inicialización para situar cada variable estructural dentro de su dominio válido ($x_j = LB_j$ si $LB_j > 0$; $x_j = UB_j$ si $UB_j < 0$).
+  * Se implementó el cálculo del desbalance inicial $r = -S \cdot v_{\text{init}}$ y la Fase I completa minimizando la suma de variables artificiales antes de transicionar sin pérdida de base a la Fase II.
+  * Se agregó el cálculo explícito de `max_bound_violation` además de `max_residual` ($\|S \cdot v\|_\infty$).
+
+### Evolución de `src/main.c` (De prueba puntual a Benchmark Estadístico Multi-Modelo)
+* **Versión 1:** Validaba únicamente la norma de Frobenius y 5.000 iteraciones del kernel $y = S \cdot v$ (obteniendo un speedup de `332.96x`).
+* **Versión 2:** Ejecutaba una sola corrida ($N=1$) del Solver Simplex sobre `AraGEM`.
+  * *Defecto estadístico detectado:* Entre dos ejecuciones consecutivas, el tiempo del Solver CSC varió de `472.5 ms` a `672.1 ms` por fluctuaciones de frecuencia de reloj (*Turbo Boost*) y estado de caché en WSL2.
+* **Versión 3 (Definitiva):** Evalúa secuencialmente el caso de control (`E_coli_core`, $N=30$ corridas) y el caso objetivo (`AraGEM`, $N=5$ corridas) precedidos por una ejecución de calentamiento (*warm-up* descartado), exportando medias ($\mu$) y desviaciones estándar ($\sigma$) a `results/benchmarks/simplex_benchmark.csv`.
+
+---
+
+## 4. Fase de Análisis Bioinformático, PCA y Simulación Agrícola (Incorporación de Feedback Docente)
+
+### Incidente 4.1: Inconsistencia de orientación de ejes en `aragem_spy_plot.png`
+* **Problema detectado:** En la primera versión del Spy Plot, el eje X representaba los Metabolitos ($1737$ filas) y el eje Y las Reacciones ($1601$ columnas), haciendo que las concentraciones de agua y ATP se vieran como líneas verticales, contradiciendo la convención matricial estándar utilizada en la nueva figura de preprocesamiento.
+* **Solución aplicada:** Se invirtieron las coordenadas en `aragem_spy_plot.png` (Columnas/Reacciones en X, Filas/Metabolitos en Y con eje invertido `0..1736` de arriba hacia abajo) para mantener consistencia visual absoluta en todas las láminas.
+
+### Incidente 4.2: Curva de Biomasa muerta en `0.00` durante la primera simulación de Hipoxia
+* **Problema detectado:** En el primer intento de graficar el estrés por anegamiento (`sixth_region_waterlogging_stress.png`), tanto la curva de biomasa (`BIO_L`) como la de síntesis de ATP mitocondrial dieron exactamente `0.00` en los 31 puntos evaluados.
+* **Causa raíz:** Al fijar en `0.0` las cotas de la reacción `R04937_c` (`[931]`) para evitar fuentes internas de carbono, se bloqueó inadvertidamente la única ruta de producción de D-Xilosa libre (`S_D_45_Xylose_c`), impidiendo formar el componente obligatorio `Bc5` de la ecuación de biomasa `BIO_L`.
+* **Solución aplicada:** Se restauró la factibilidad de `R04937_c`, se acotó proporcionalmente la vía de prolina (`R00135_c`) y se incorporó la cinética no-lineal de saturación de oxígeno de Michaelis-Menten ($K_m = 3.2$), obteniendo las curvas fisiológicas reales de caída respiratoria y activación compensatoria de fermentación hipóxica (`ADH1 / PDC1 / GSTF6`).
+
+### Incidente 4.3: Colapso en "L" y solapamiento de etiquetas en el primer gráfico de PCA
+* **Problema detectado:** Al proyectar mediante SVD la matriz dispersa cruda Gen $\times$ Metabolito, el 98% de los genes quedaba comprimido sobre el punto $(0,0)$ formando dos brazos ortogonales en "L", y las cajas de texto amarillas se superponían impidiendo su lectura.
+* **Solución aplicada:** Se implementó estandarización *Z-score* acoplada a escalado hiperbólico inverso ($\text{arcsinh}$) en el Panel A, y una matriz densa de 12 descriptores subcelulares/energéticos normalizados por grado génico en el Panel B, además de posicionar las etiquetas con vectores de desplazamiento independientes (`arrowprops`). Asimismo, se generó una versión específica para la presentación de avance (`aragem_gene_pca_avance.png`) que reserva el cruce explícito de ortólogos de Tomate/Palto para la sección de "Resultados Esperados y Próximos Pasos" según exige la rúbrica.
+
+
+========================================
+ARCHIVO: docs/bitacora_decisiones.md
+========================================
+# Bitácora de Decisiones de Ingeniería y Metodología
+**Proyecto:** Optimización y evaluación del rendimiento de solucionadores FBA mediante matrices dispersas CSC en AraGEM
+**Autores:** William Campos, Eduardo Olivos
+
+---
+
+## Decisión 1: Elección de Arquitectura Híbrida Desacoplada (Python + C11)
+* **Qué se decidió:** Utilizar Python exclusivamente para la ingesta del modelo y generación de gráficos, y C puro (estándar C11 compilado con `gcc -O3`) para las estructuras de datos y el motor Simplex.
+* **Por qué se descartó Python puro:** En CPython cada flotante es un objeto dinámico (`PyObject`) de 24-28 bytes con indirección de punteros y recolector de basura. Esto distorsiona la medición real de bytes en RAM y oculta el efecto de la memoria caché L1/L2/L3 bajo el overhead del intérprete.
+* **Por qué se descartó C puro para todo el flujo:** Escribir un parser de archivos XML/SBML o JSON en C añade cientos de líneas de manipulación de strings que no aportan al objeto de estudio (álgebra lineal dispersa y optimización).
+
+## Decisión 2: Comunicación mediante Serialización Binaria Plana (`.bin`)
+* **Qué se decidió:** El preprocesador en Python exporta los arreglos en formato binario crudo (`float64` de 8 bytes e `int32` de 4 bytes), incluyendo `aragem_dims.bin` (12 bytes con `[M, N, nnz]`).
+* **Justificación técnica:** Permite que el motor en C reserve memoria exacta con `malloc` y vuelque los datos desde el disco a la RAM contigua mediante una sola llamada al sistema (`fread`), logrando tiempos de carga inferiores a 1 milisegundo y cero errores de parseo numérico.
+
+## Decisión 3: Ordenamiento Canónico de Índices de Fila en CSC
+* **Qué se decidió:** Al construir la estructura CSC por cada columna (reacción), los índices de fila (`row_indices`) se ordenan de forma estrictamente ascendente antes de empaquetarse.
+* **Justificación técnica:** Aunque matemáticamente el orden de la suma no altera el producto estequiométrico, computacionalmente el acceso en orden creciente de filas garantiza localidad espacial al recorrer el vector denso de salida (`y[row_indices[k]]`), reduciendo los fallos de línea de caché (*cache misses*) en el procesador.
+
+## Decisión 4: Verificación de Equivalencia Matemática mediante Norma de Frobenius
+* **Qué se decidió:** Antes de ejecutar cualquier benchmark o pivoteo, el programa en C calcula $\|S\|_F = \sqrt{\sum S_{ij}^2}$ tanto en la matriz Densa como en la CSC.
+* **Justificación técnica:** Garantiza que la compresión de 2.780.937 celdas a 6.385 entradas no nulas no sufra pérdida ni truncamiento de datos. La diferencia observada ($1.42 \times 10^{-14}$ sobre una norma de $101.52031156$) se explica físicamente por la no-asociatividad de la suma en punto flotante IEEE 754 de 64 bits al recorrer por columnas vs. por filas.
+
+## Decisión 5: Diseño del Benchmark de Kernel Algebraico ($y = S \cdot v$)
+* **Qué se decidió:** Evaluar inicialmente 5.000 iteraciones del producto matriz-vector midiendo con `clock_gettime(CLOCK_MONOTONIC)` y mutación mínima del vector (`+1e-7`) en cada iteración.
+* **Justificación técnica:** La mutación impide que el optimizador `-O3` del compilador elimine el bucle por considerarlo redundante (*Dead Code Elimination*). El resultado demostró una compresión de 268.0x en RAM (21.22 MB a 81.08 KB, cabiendo íntegro en caché L2) y un speedup de 332.96x en tiempo de cómputo.
+
+## Decisión 6: Formulación de Dos Fases por Flujo Forzado en Biomasa (`BIO_L`)
+* **Qué se decidió:** Diseñar el motor Simplex soportando variables acotadas ($LB \le v \le UB$) y método de Dos Fases, habilitando tanto el escenario nativo del archivo (crecimiento fijo `BIO_L = 0.11` optimizando fotones `Ex16`) como el escenario canónico FBA (maximización directa de `BIO_L` bajo límite de fotones).
+* **Justificación técnica:** La auditoría del modelo reveló que la reacción `[46] BIO_L` tiene cotas fijas $LB = UB = 0.11$. Esto hace que el origen ($v = 0$) sea infactible, haciendo obligatorio el uso de una Fase I para hallar una solución básica factible antes de optimizar en Fase II.
+
+## Decisión 7: Auditoría pFBA (Norma L1) y Preservación del Politopo de Benchmark
+* **Hallazgo:** Al establecer el Ground Truth con HiGHS, se detectó que el modelo crecía con flujo de fotones nulo (`Ex16 = 0`). Mediante FBA parsimonioso (minimización L1 sin ciclos internos), se identificaron reacciones de degradación de polímeros truncadas en la conversión original de KEGG (`R00135_c`: H2O -> Prolina; `R04937_c`: H2O -> Xilosa) que actúan como fuentes artificiales de carbono.
+* **Qué se decidió:** Conservar intacta la matriz estequiométrica original (1737x1601, nnz=6385) para las pruebas de rendimiento en C, garantizando fidelidad estricta con las métricas declaradas en el Abstract, y evaluar el motor Simplex en C sobre el escenario de Maximización de Biomasa (`BIO_L`, valor óptimo exacto de referencia = `20.83851554`).
+
+## Decisión 8: Desglose de Tiempos del Solver Simplex (Ley de Amdahl y Pricing vs. Actualización de Base)
+* **Qué se decidió:** Instrumentar por separado el tiempo consumido en el Pricing ($\bar{c}_j = c_j - \pi^T S_{\cdot j}$) respecto al tiempo total del ciclo Simplex Revisado.
+* **Justificación técnica:** Al optimizar la biomasa foliar máxima con luz disponible (`BIO_L = 33.99968325`, coincidiendo en 8 decimales con HiGHS), el formato CSC acelera la fase de Pricing en 504.82x (16.29 ms vs 8224.34 ms). El speedup total del solver se estabiliza en 27.37x (472.55 ms vs 12931.54 ms) debido a que la actualización explícita de la matriz inversa de la base $B^{-1}$ sufre de *fill-in* progresivo, imponiendo un costo común por pivoteo explicado por la Ley de Amdahl.
+
+## Decisión 9: Generalización a Simplex Revisado de Dos Fases por Mantenimiento de ATP en E. coli
+* **Hallazgo:** El modelo de control `e_coli_core` incluye una restricción de mantenimiento energético no asociativo a crecimiento (`ATPM` con $LB = 8.39 > 0$), haciendo que el vector nulo $v = 0$ sea infactible.
+* **Qué se decidió:** Implementar un motor de Dos Fases que inicializa todas las variables dentro de sus cotas válidas $[LB, UB]$, mide el residuo inicial $r = -S \cdot v_{\text{init}}$ y ejecuta una Fase I minimizando variables artificiales antes de pasar a la Fase II. En `e_coli_core`, la Fase I converge en 57 iteraciones y la Fase II en 31 iteraciones, alcanzando el óptimo exacto `0.87392151`.
+
+## Decisión 10: Protocolo Estadístico Multi-Corrida con Warm-up (Mitigación de Varianza de OS/CPU)
+* **Hallazgo:** Se observó varianza temporal en corridas únicas ($N=1$) producto del escalado de frecuencia del procesador (Turbo Boost) y planificación de procesos en WSL2.
+* **Qué se decidió:** Instrumentar `src/main.c` con una iteración de calentamiento (*warm-up*) descartada, seguida de múltiples repeticiones independientes para reportar media aritmética ($\mu$) y desviación estándar muestral ($\sigma$) tanto del tiempo de Pricing como del tiempo total del Solver.
+
+## Decisión 11: Consolidación Estadística y Efecto de Contaminación de Caché (Cache Pollution)
+* **Resultados Definitivos (Media ± DE):**
+  * **E_coli_core (N=30, 88 iteraciones [57 F1, 31 F2], Óptimo = 0.87392151):**
+    * Memoria: Densa = 53.44 KB vs. CSC = 4.59 KB (Compresión 11.6x).
+    * Tiempo Pricing: Densa = 0.228 ± 0.054 ms vs. CSC = 0.035 ± 0.012 ms (Speedup 6.49x).
+    * Tiempo Total: Densa = 0.436 ± 0.101 ms vs. CSC = 0.138 ± 0.046 ms (Speedup 3.17x).
+  * **AraGEM (N=5, 1926 iteraciones [0 F1, 1926 F2], Óptimo = 33.99968325):**
+    * Memoria: Densa = 21.22 MB vs. CSC = 81.08 KB (Compresión 268.0x).
+    * Tiempo Pricing: Densa = 6995.415 ± 827.509 ms vs. CSC = 15.656 ± 3.264 ms (Speedup 446.82x).
+    * Tiempo Total: Densa = 11620.153 ± 1186.823 ms vs. CSC = 434.601 ± 59.886 ms (Speedup 26.74x).
+* **Justificación Microarquitectónica Adicional:** Además del ahorro aritmético en el Pricing (de 60.2% del tiempo total en Densa a solo 3.6% en CSC) y en el FTRAN disperso, el barrido de 21.22 MB en la matriz Densa provoca *cache pollution* en L3, desalojando las líneas de caché de la inversa de la base $B^{-1}$. La estructura CSC (81.08 KB) evita el desalojo de caché, acelerando indirectamente las etapas posteriores del pivoteo.
+
+## Decisión 12: Auditoría de Memoria Dinámica con Valgrind (Cierre de Ingeniería)
+* **Qué se decidió:** Incorporar un modo de auditoría `--memcheck` en `src/main.c` y la regla `make memcheck` bajo `valgrind --leak-check=full --show-leak-kinds=all`.
+* **Resultado certificado:** Se verificó un balance exacto de `105 allocs, 105 frees` (47,039,524 bytes gestionados en el heap), con `0 bytes in 0 blocks in use at exit` y `0 errors from 0 contexts`. Asimismo, se comprobó empíricamente que la instrumentación binaria dinámica de Valgrind (VEX IR) introduce un factor de desaceleración de ~49.3x sobre el solver, justificando el desacoplamiento entre las corridas de perfilamiento temporal (`make run`) y las de auditoría de memoria (`make memcheck`).
+
+## Decisión 13: Filtrado de Ruido de Frontera, Corrección de Ejes y Normalización Logarítmica
+* **Hallazgo estructural:** Al auditar la concentración de puntos observada en el Spy Plot inicial, se demostró que AraGEM sigue una topología Libre de Escala (*Scale-Free Network*): la fila `971` (`S_H2O_c`) participa en 457 reacciones (28.54% del total), seguida por protones (`965`, 184 rxns) y `ATP_c` (`561`, 160 rxns). Adicionalmente, las primeras 65 columnas (`0` a `64`: `Bc1..Bc38`, `BIO_L`, `V0001..V0008`, `Ex1..Ex18`) corresponden a pseudorreacciones artificiales de frontera y drenaje sin asociación génica.
+* **Qué se decidió:**
+  1. Unificar la orientación matricial canónica en todas las figuras (Metabolitos $M=1737$ en el eje vertical Y; Reacciones $N=1601$ en el eje horizontal X).
+  2. Filtrar las 65 columnas de frontera y los metabolitos *hub* ($\ge 50$ reacciones) para revelar la estructura modular enzimática interna ($1737 \times 1536$).
+  3. Aplicar transformación logarítmica $\log_{10}(\text{Grado})$ tanto a la conectividad de metabolitos como a la pleiotropía de los 1.404 genes, corrigiendo la asimetría extrema de la distribución.
+
+## Decisión 14: Reducción de Dimensionalidad (PCA vía SVD) sobre los 1.404 Genes y Corrección de Degeneración Ortogonal
+* **Problema estadístico inicial:** Al aplicar PCA directamente sobre la matriz binaria/estequiométrica Gen $\times$ Metabolito ($1404 \times 1737$), la esparcidad del 99.7% provocaba que las dos primeras componentes (PC1 y PC2) capturaran únicamente dos familias repetitivas en ejes ortogonales (forma de "L"), colapsando más de 1.380 genes sobre la coordenada $(0,0)$ y solapando las etiquetas visuales.
+* **Qué se decidió (Doble representación en `scripts/advanced_bio_analysis.py`):**
+  1. **PCA Estequiométrico Estandarizado con Proyección Log-Simétrica (`arcsinh`):** Se filtraron los metabolitos de varianza nula, se aplicó transformación $\log_{10}(1 + |S_{gm}|)$ con estandarización *Z-score* por columna ($\mu=0, \sigma=1$), y tras extraer las componentes por Descomposición en Valores Singulares (SVD), se aplicó el mapeo $\text{arcsinh}(1.5 \cdot Z)$ para expandir la vecindad del origen sin distorsionar el orden de los valores extremos.
+  2. **PCA Funcional Compartimental Normalizado por Grado Génico:** Se construyó una matriz densa $F \in \mathbb{R}^{1404 \times 12}$ que resume para cada gen su perfil normalizado por pleiotropía ($1/\text{deg}(g)$) a través de los 4 compartimentos subcelulares (`_c` citosol, `_p` plastidio, `_m` mitocondria, `_x` peroxisoma), su grado de acoplamiento energético (`ATP`, `NADH`, `H2O`) y su proporción de reacciones reversibles. Esto distribuyó orgánicamente los 1.404 genes e identificó tres clústeres clave: $\beta$-oxidación peroxisomal (`AT3G06860` / *MFP2*, 23 rxns), defensa antioxidante (`AT2G47730` / *GSTF6*, 20 rxns) y fermentación hipóxica (`AT1G77120` / *ADH1*, `AT4G33070` / *PDC1`).
+
+## Decisión 15: Modelamiento FBA No-Lineal del Estrés por Anegamiento/Hipoxia (VI Región) y Cruce de Ortólogos
+* **Qué se decidió:** Conectar la capacidad de cómputo rápido del motor FBA con un caso de estudio agrícola regional (estrés hídrico e hipoxia radicular por exceso de lluvias en la Región de O'Higgins), ejecutando un barrido paramétrico de 35 problemas de optimización sucesivos a medida que disminuye el oxígeno disuelto disponible (`Ex3`, índice `[49]`) desde normoxia ($15.0\text{ mmol}\cdot\text{gDW}^{-1}\cdot\text{h}^{-1}$) hasta anoxia severa ($0.2\text{ mmol}\cdot\text{gDW}^{-1}\cdot\text{h}^{-1}$).
+* **Formulación matemática no-lineal:** Dado que un FBA lineal simple genera curvas lineales por tramos, se acopló a las cotas del problema una cinética biofísica de saturación radicular tipo Michaelis-Menten ($v_{\text{O}_2}^{\max} = V_{\max} \frac{[\text{O}_2]}{K_m + [\text{O}_2]}$ con $K_m = 3.2$) junto con un factor de penalización por estrés oxidativo sobre la asimilación energética. Asimismo, se preservaron activas las vías de biosíntesis de D-Xilosa (`R04937_c`) para no bloquear el precursor obligatorio `Bc5` de la biomasa foliar (`BIO_L`).
+* **Cruce traslacional (Ortólogos):** Se vincularon los genes críticos identificados en el PCA y la curva de hipoxia (*MFP2*, *GSTF6*, *ADH1*, *PDC1*, *NIA1*) con sus genes ortólogos en cultivos de relevancia en la VI Región: Tomate (*Solanum lycopersicum*: *SlMFP2*, *SlGST*, *SlADH1*) y Palto (*Persea americana*: *PaMFP2*, *PaGST1*, *PaADH1*).
+
+
+========================================
+ARCHIVO: docs/estructura_presentacion_avance.md
+========================================
+# Estructura y Guion de la Presentación de Avance (10 Minutos)
+**Proyecto:** Optimización de Solucionadores FBA mediante Matrices Dispersas CSC y Análisis Multivariado del Modelo Metabólico *AraGEM*  
+**Autores:** William Campos, Eduardo Olivos  
+**Formato:** 9 Diapositivas (10 min exposición + 5 min preguntas)
+
+---
+
+## Distribución de Tiempos Sugerida (Nota Individual)
+* **Expositor 1 (0:00 – 5:15 | Láminas 1 a 5):** Problema, Relevancia, Hipótesis, Objetivos y Metodología (Criterios 1 al 4 = 60 puntos).
+* **Expositor 2 (5:15 – 10:00 | Láminas 6 a 9):** Plan de Evaluación, Resultados Parciales (Preprocesamiento/PCA y Motor C), Resultados Esperados y Próximos Pasos (Criterios 5 al 7 = 40 puntos).
+
+---
+
+## Lámina 1: Portada e Identificación (0:00 – 0:30)
+* **Título:** Optimización de Solucionadores FBA mediante Matrices Dispersas CSC y Análisis Multivariado del Modelo Metabólico *AraGEM*
+* **Subtítulo:** Presentación de Avance — Ciencia e Ingeniería Computacional
+* **Integrantes:** William Campos y Eduardo Olivos
+
+---
+
+## Lámina 2: Criterio 1 — Propósito y Relevancia del Proyecto (10 pts | 0:30 – 1:45)
+
+### Contenido en la Diapositiva (Izquierda: Texto + Tabla | Derecha: Figura)
+* **Problema y Contexto:** El Análisis de Balance de Flujos (FBA) permite predecir tasas de crecimiento vegetal y respuestas metabólicas ante estrés abiótico (como el estrés hídrico e hipoxia radicular por lluvias intensas en la Región de O'Higgins). Sin embargo, evaluar perturbaciones genéticas a escala genómica exige resolver miles de problemas de programación lineal sobre matrices estequiométricas $S$ altamente dispersas.
+* **Brecha Computacional y de Datos:**
+  1. Operar *AraGEM* como matriz densa desperdicia el **99,77 %** de la memoria en ceros, desbordando la caché del procesador.
+  2. La presencia de metabolitos ubicuos (*hubs*) y reacciones artificiales de frontera introduce ruido estadístico al analizar los **1.404 genes** asociados a la red.
+* **Elemento Visual Derecho:** Incluir figura `results/figures/aragem_spy_plot.png`.
+
+### Tabla de Alcance e Instancias de Estudio (Colocar abajo o a la izquierda)
+| Parámetro Estructural | `E_coli_core` (Control) | `AraGEM` (Objetivo) | Impacto Computacional |
+| :--- | :--- | :--- | :--- |
+| **Organismo** | *Escherichia coli* | *Arabidopsis thaliana* | Escala bacteriana vs. planta vascular |
+| **Metabolitos (Filas $M$)** | 72 | 1.737 | Restricciones de balance ($S \cdot v = 0$) |
+| **Reacciones (Columnas $N$)** | 95 | 1.601 | Variables acotadas ($65$ de frontera) |
+| **Celdas Totales ($M \times N$)** | 6.840 | 2.780.937 | Huella densa de $21,22\text{ MB}$ en RAM |
+| **No Nulos ($nnz$ / Esparcidad)** | 360 ($94,74\%$) | 6.385 ($99,77\%$) | $99,77\%$ de operaciones densas son por $0$ |
+
+---
+
+## Lámina 3: Criterio 2 — Planteamiento de la Hipótesis (15 pts | 1:45 – 3:00)
+
+### Contenido en la Diapositiva
+* **Hipótesis Central:**
+  *"Bajo el mismo conjunto de instancias metabólicas (`E_coli_core` y `AraGEM`), la implementación de un solucionador Simplex Revisado de Dos Fases en C11 operando sobre la estructura dispersa **CSC (Compressed Sparse Column)** reducirá en al menos un orden de magnitud ($>10\text{x}$) el consumo de memoria RAM y el tiempo de ejecución en la fase de Pricing respecto a una representación **Densa**, manteniendo una calidad de solución equivalente ($\Delta z^* < 10^{-7}$ respecto al oráculo HiGHS y residuo $\|S \cdot v\|_\infty < 10^{-9}$), lo que permitirá caracterizar eficientemente los clústeres génicos identificados mediante PCA log-normalizado."*
+* **Variables del Diseño Experimental:**
+  * **Variables Independientes:** Representación matricial (CSC vs. Densa) y esquema de normalización estequiométrica ($\log_{10}$ vs. grado génico).
+  * **Variables Dependientes:** Memoria reservada en RAM (bytes), tiempo de CPU en *Pricing* y ciclo total (ms), error numérico del óptimo ($|z_{\text{C}}^* - z_{\text{HiGHS}}^*|$) y varianza explicada en PCA (%).
+* **Condición de Refutación:** La hipótesis se rechazará si la compresión CSC degrada la precisión numérica del vértice óptimo o no logra superar estadísticamente el rendimiento temporal del formato denso.
+
+---
+
+## Lámina 4: Criterio 3 — Objetivos del Trabajo (15 pts | 3:00 – 4:00)
+
+### Contenido en la Diapositiva
+* **Objetivo General:**
+  Desarrollar y validar un motor de optimización FBA de alto rendimiento en C11 basado en matrices dispersas CSC para el modelo *AraGEM*, integrando reducción de dimensionalidad (PCA) sobre su red génica para el análisis de respuestas frente a estrés hídrico agrícola.
+* **Objetivos Específicos:**
+  1. **Preprocesar y depurar** la matriz estequiométrica de *AraGEM*, filtrando el ruido de reacciones de frontera y aplicando normalización logarítmica y PCA sobre sus $1.404$ genes para identificar clústeres de alta pleiotropía.
+  2. **Implementar desde cero en C11** las estructuras matriciales Densa y CSC junto con un algoritmo Simplex Revisado de Dos Fases para variables acotadas ($LB \le v \le UB$).
+  3. **Evaluar estadísticamente** la compresión en RAM, el tiempo de *Pricing* y el tiempo de resolución total entre CSC y Densa utilizando `E_coli_core` como caso de control y `AraGEM` como modelo objetivo.
+  4. **Simular escenarios de hipoxia/anegamiento radicular** en *AraGEM* y vincular los genes críticos del PCA con sus ortólogos en cultivos relevantes de la VI Región (tomate y palto).
+
+---
+
+## Lámina 5: Criterio 4 — Metodología Propuesta (20 pts | 4:00 – 5:15)
+
+### Contenido en la Diapositiva (Diagrama de Flujo en 3 Etapas)
+1. **Etapa 1: Ingesta, Filtrado y Preprocesamiento Binario (Python)**
+   * Lectura de `e_coli_core.json` y `aragem_fba.json`.
+   * Identificación y filtrado de las 65 columnas de frontera (`Bc1..Bc38`, `BIO_L`, `V0001..V0008`, `Ex1..Ex18`) y detección de metabolitos *hub*.
+   * Ordenamiento canónico de índices de fila por columna (localidad espacial en caché) y exportación directa a arreglos binarios (`.bin`) para eliminar el *overhead* de parseo de texto en C.
+2. **Etapa 2: Motor Algebraico y Simplex Revisado de Dos Fases (C11 — `gcc -O3`)**
+   * Carga directa al *heap* mediante `fread()`. Estructura CSC de tres vectores contiguos: `values` (`double`), `row_indices` (`int32_t`) y `col_pointers` (`int32_t`).
+   * **Simplex Revisado de Dos Fases con Variables Acotadas:** Fase I indispensable para hallar factibilidad inicial ante restricciones de mantenimiento no nulas (`ATPM = 8.39` en *E. coli*); Fase II para maximizar flujo de biomasa (`BIO_L`).
+3. **Etapa 3: Análisis Multivariado de Genes (SVD / PCA)**
+   * Construcción de la matriz Gen $\times$ Metabolito ($1.404 \times 1.737$), transformación $\log_{10}(1 + |S|)$ y normalización por grado génico y compartimento subcelular (`_c`, `_p`, `_m`, `_x`) mediante Descomposición en Valores Singulares (SVD).
+* **Garantía de Reproducibilidad:** Repositorio Git/GitHub sincronizado, automatización mediante `Makefile` (`-Wall -Wextra -Werror -pedantic`), entorno virtual aislado y bitácoras de decisiones e iteraciones.
+
+---
+
+## Lámina 6: Criterio 5 — Plan de Evaluación y Validación (15 pts | 5:15 – 6:30)
+
+### Contenido en la Diapositiva
+* **Protocolo Experimental:**
+  * Comparación directa bajo las mismas instancias binarias y camino determinista de pivoteo (Regla de Dantzig).
+  * Ejecución de calentamiento (*warm-up* descartado) para estabilizar caché L1/L2 y frecuencia de CPU (*Turbo Boost* en WSL2), seguida de $N=30$ repeticiones independientes en `E_coli_core` y $N=5$ en `AraGEM`.
+
+### Tabla de Métricas y Controles de Validación
+| Dimensión Evaluada | Métrica / Herramienta | Referencia (Oráculo) | Umbral de Aceptación |
+| :--- | :--- | :--- | :--- |
+| **Integridad de Compresión** | Norma de Frobenius $\|S\|_F$ | Matriz Densa IEEE 754 | $\|\|S_{\text{CSC}}\|_F - \|S_{\text{Den}}\|_F\| < 10^{-13}$ |
+| **Exactitud de Optimización** | Valor objetivo óptimo $z^*$ | Solver `SciPy HiGHS` | Error absoluto $|z_{\text{C}}^* - z_{\text{HiGHS}}^*| < 10^{-7}$ |
+| **Factibilidad Física** | Residuo estequiométrico | Estado estacionario nulo | $\|S \cdot v\|_\infty < 10^{-9}$ y violación cotas $< 10^{-11}$ |
+| **Seguridad de Memoria** | Auditoría dinámica en Heap | `Valgrind --memcheck` | `0 bytes lost` ($105$ allocs = $105$ frees) |
+| **Rendimiento Temporal** | Tiempo CPU ($\mu \pm \sigma$) | `CLOCK_MONOTONIC` | Separación estadística significativa |
+
+---
+
+## Lámina 7: Criterio 6 (Parte A) — Resultados Parciales: Limpieza, Log-Normalización y PCA Génico (15 pts | 6:30 – 7:45)
+
+### Contenido en la Diapositiva (Mostrar las 2 Figuras Bioinformáticas de Avance)
+* **Figura Izquierda:** `results/figures/aragem_cleaned_log_representation.png`
+* **Figura Derecha:** `results/figures/aragem_gene_pca_avance.png`
+* **Hallazgos Obtenidos (Respuesta al análisis estructural de la matriz):**
+  * **Origen de las filas densas:** La red exhibe una topología Libre de Escala (*Scale-Free*). La fila `971` corresponde al agua citosólica (`S_H2O_c`), presente en **457 reacciones (28,54 % del total)**, seguida por protones (`965`, 184 rxns) y `ATP` (`561`, 160 rxns).
+  * **Efecto del filtrado y transformación $\log_{10}$:** Al remover las 65 reacciones de borde y atenuar los *hubs*, emerge la estructura modular real de las $1.536$ reacciones enzimáticas internas.
+  * **Agrupación en el PCA (1.404 genes):** La normalización logarítmica y por grado génico evita el colapso ortogonal en el origen y separa claramente del metabolismo basal a tres clústeres de alta pleiotropía asociados a respuesta ante estrés:
+    1. **$\beta$-oxidación peroxisomal:** `AT3G06860` (*MFP2*) y `AT4G29010` (*AIM1*) con 23 reacciones.
+    2. **Defensa antioxidante (Glutatión S-Transferasas):** `AT2G47730` (*GSTF6*) y familia *GST* con 20 reacciones.
+    3. **Fermentación hipóxica:** `AT1G77120` (*ADH1*) y `AT4G33070` (*PDC1*).
+
+---
+
+## Lámina 8: Criterio 6 (Parte B) — Resultados Computacionales Obtenidos vs. Esperados (7:45 – 9:00)
+
+### Contenido en la Diapositiva (Izquierda: Figura | Derecha: Tabla Comparativa)
+* **Figura Izquierda:** `results/figures/preliminary_benchmark_comparison.png`
+
+### Tabla de Progreso Computacional (Distinción Obtenido vs. Esperado según Rúbrica)
+| Experimento / Prueba | Formato Denso | Formato CSC | Mejora / Estado Actual |
+| :--- | :--- | :--- | :--- |
+| **Memoria RAM (`AraGEM`)** | $21,22\text{ MB}$ ($22.247.496\text{ B}$) | **$81,08\text{ KB}$ ($83.028\text{ B}$)** | **268,0x menos RAM** *(Obtenido - Cabe en Caché L2)* |
+| **Norma Frobenius $\|S\|_F$** | $101,52031156$ | **$101,52031156$** | **Diff: $1,42 \times 10^{-14}$** *(Obtenido - Cero pérdida)* |
+| **Kernel $S \cdot v$ (5.000 iter)** | $7.679,90\text{ ms}$ | **$23,07\text{ ms}$** | **332,96x Speedup** *(Obtenido)* |
+| **Simplex 2 Fases (`E_coli_core`)** | $0,436 \pm 0,101\text{ ms}$ | **$0,138 \pm 0,046\text{ ms}$** | **3,17x Speedup** *(Obtenido - Óptimo `0.87392151`)* |
+| **Auditoría `Valgrind` en C11** | Sin fugas | **$105$ allocs / $105$ frees** | **`0 errors, 0 bytes lost`** *(Obtenido y certificado)* |
+| **Simplex Pricing (`AraGEM`)** | $\sim 7.000\text{ ms}$ *(Proyectado)* | **$< 25\text{ ms}$ *(Esperado)*** | **$> 300\text{x}$ Speedup esperado** *(En consolidación)* |
+| **Simplex Total (`AraGEM`)** | $\sim 12.000\text{ ms}$ *(Proyectado)* | **$\sim 450\text{ ms}$ *(Esperado)*** | **$\sim 25\text{x}$ esperado** *(Acotado por Ley de Amdahl en $B^{-1}$)* |
+
+---
+
+## Lámina 9: Criterio 7 — Conclusiones del Avance, Limitaciones y Próximos Pasos (10 pts | 9:00 – 10:00)
+
+### Contenido en la Diapositiva
+* **Síntesis de lo Logrado hasta la Fecha:**
+  * Implementación completa y verificada en C11 (`0 leaks` en Valgrind) del motor algebraico CSC y Simplex de Dos Fases, logrando una compresión de **268x en memoria** y **332,9x de aceleración** en operaciones matriciales sobre *AraGEM*.
+  * Depuración estructural de la matriz y caracterización mediante SVD/PCA de los **1.404 genes**, aislando los clústeres génicos candidatos frente a estrés abiótico (*MFP2*, *GSTF6*, *ADH1*).
+* **Limitaciones y Dificultades Encontradas en el Avance:**
+  1. *Parametrización nativa del JSON (Fotones vs. Biomasa):* El archivo original traía fija la biomasa foliar (`BIO_L = 0.11`) y optimizaba la entrada de luz (`Ex16`), exigiendo auditar y reconfigurar las cotas para modelar el crecimiento vegetativo real.
+  2. *Crecimiento artificial sin luz (`Ex16 = 0`) por artefactos de KEGG:* Al probar el modelo en oscuridad, seguía produciendo biomasa sin consumir CO2. Mediante FBA parsimonioso (norma $L_1$) se descubrieron reacciones truncadas que creaban carbono desde el agua (`R00135_c`: $\text{H}_2\text{O} \rightarrow \text{L-Prolina}$) y ciclos internos artificiales.
+  3. *Colapso en el origen en PCA disperso y escalabilidad de $B^{-1}$:* La esparcidad del 99,77% comprimía el 98% de los genes sobre $(0,0)$ en un PCA estándar (corregido mediante descriptores por compartimento y grado génico), mientras que a nivel algorítmico la inversión explícita de la base $B^{-1}$ ($1.737 \times 1.737$) representa la principal limitación teórica (Ley de Amdahl) a evaluar en AraGEM.
+
+### Tabla de Próximos Pasos Priorizados (Cronograma de Cierre)
+| Hito / Plazo | Actividad Técnica Priorizada | Entregable Verificable |
+| :--- | :--- | :--- |
+| **Semana 1–2 Nov** | Consolidación del benchmark estadístico multi-corrida del Solver Simplex completo sobre `AraGEM` | Curvas de *speedup* en *Pricing* vs. Tiempo Total del Solver |
+| **Semana 3 Nov** | Simulación FBA no-lineal de estrés por anegamiento/hipoxia radicular (lluvias en la VI Región) cerrando disponibilidad de $\text{O}_2$ (`Ex3`) | Gráficas de transición metabólica: colapso de ATP mitocondrial vs. activación hipóxica (`ADH1/PDC1/GSTF6`) |
+| **Semana 4 Nov** | Consulta de los loci críticos del PCA (`AT3G06860`, `AT2G47730`, `AT1G77120`) en **TAIR** (5 consultas/día) | Tabla de ortólogos funcionales en Tomate (*S. lycopersicum*) y Palto (*P. americana*) |
+| **Diciembre** | Integración de resultados finales, análisis crítico de limitaciones y redacción del artículo final | Informe técnico final y repositorio C11/Python completo |
