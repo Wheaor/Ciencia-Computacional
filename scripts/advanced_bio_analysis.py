@@ -54,9 +54,7 @@ def main():
     row_degrees_clean = np.count_nonzero(S_internal, axis=1)
     active_rows_clean = row_degrees_clean > 0
 
-    # =========================================================================
     # FIGURA 1: LIMPIEZA DE BORDES Y NORMALIZACIÓN LOGARÍTMICA
-    # =========================================================================
     fig, axes = plt.subplots(2, 2, figsize=(13, 9.5), dpi=300)
 
     # Panel A: Spy Plot Crudo marcando en rojo los bordes (0..64) y las filas Hub
@@ -116,9 +114,7 @@ def main():
     plt.close()
     print(f"[+] Figura 1 generada: {fig1_path}")
 
-    # =========================================================================
     # FIGURA 2: ANÁLISIS DE COMPONENTES PRINCIPALES (PCA) SOBRE LOS 1.404 GENES
-    # =========================================================================
     gene_list = sorted(gene_to_rxn_indices.keys())
     G = len(gene_list)
     S_no_hubs = S_dense.copy()
@@ -256,9 +252,7 @@ def main():
     plt.close()
     print(f"[+] Figura 2 (PCA mejorado sin solapamientos) generada: {fig2_path}")
 
-    # =========================================================================
     # FIGURA 3: SIMULACIÓN AGRÍCOLA 6TA REGIÓN (HIPOXIA / ANEGAMIENTO E IMPACTO GÉNICO)
-    # =========================================================================
     S_csc = csc_matrix(S_dense)
     lb_base = np.array([float(r.get("lower_bound", -1000.0)) for r in reactions])
     ub_base = np.array([float(r.get("upper_bound", 1000.0)) for r in reactions])
