@@ -185,16 +185,19 @@ def main():
             categories.append("Beta-Oxidación Peroxisomal (MFP2/AIM1)")
         elif g in ("AT1G77120", "AT4G33070"):
             categories.append("Fermentación Hipóxica (ADH1 / PDC1)")
+        elif g == "AT3G47350":
+            categories.append("Candidato Novel PCA (HSD2)")
         else:
-            categories.append("Metabolismo Basal (1.391 genes)")
+            categories.append("Metabolismo Basal (1.390 genes)")
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 6.2), dpi=300)
 
     cat_styles = {
-        "Metabolismo Basal (1.391 genes)": ("#8c8c8c", 16, 0.35, "o"),
+        "Metabolismo Basal (1.390 genes)": ("#8c8c8c", 16, 0.35, "o"),
         "Fermentación Hipóxica (ADH1 / PDC1)": ("#2ca02c", 55, 0.95, "D"),
         "Defensa Estrés Oxidativo/Inundación (GSTs)": ("#d62728", 65, 0.95, "^"),
         "Beta-Oxidación Peroxisomal (MFP2/AIM1)": ("#ff7f0e", 75, 0.95, "s"),
+        "Candidato Novel PCA (HSD2)": ("#9467bd", 120, 1.0, "*"),
     }
 
     for cat_name, (col, sz, alp, mk) in cat_styles.items():
@@ -205,16 +208,18 @@ def main():
 
     # Etiquetas posicionadas hacia los cuadrantes blancos despejados (CERO solapamiento)
     annot_cfg_ax1 = {
-        "AT3G06860": ("AT3G06860 (MFP2 - 23 rxns)\n[Ortólogo Tomate: SlMFP2]", (-165, -25)),
-        "AT2G47730": ("AT2G47730 (GSTF6 - 20 rxns)\n[Ortólogo Palto: PaGST1]", (18, 42)),
-        "AT4G33070": ("AT4G33070 (PDC1)\n[Fermentación Hipóxica]", (-155, -55)),
-        "AT1G77120": ("AT1G77120 (ADH1)\n[Sensor Anoxia]", (-145, -18)),
+        "AT3G06860": ("AT3G06860 (MFP2 - 23 rxns)\n[Tomate: Solyc01g066620.3]", (-165, -25)),
+        "AT2G47730": ("AT2G47730 (GSTF6 - 20 rxns)\n[Tomate: Solyc06g009040.3]", (18, 42)),
+        "AT4G33070": ("AT4G33070 (PDC1)\n[Tomate: Solyc09g005110.3]", (-55, -85)),
+        "AT1G77120": ("AT1G77120 (ADH1)\n[Tomate: Solyc04g064710.3]", (-155, -12)),
+        "AT3G47350": ("AT3G47350 (HSD2 - NOVEL)\n[Tomate: Solyc07g052270.3]", (25, -35)),
     }
     annot_cfg_ax2 = {
-        "AT3G06860": ("AT3G06860 (MFP2)\nPeroxisoma / Lípidos", (-155, 52)),
-        "AT2G47730": ("AT2G47730 (GSTF6)\nDetoxificación ROS", (22, 12)),
-        "AT1G77120": ("AT1G77120 (ADH1)\nMarcador Anegamiento", (-185, 18)),
-        "AT4G33070": ("AT4G33070 (PDC1)\nRuta Anaeróbica", (18, -38)),
+        "AT3G06860": ("AT3G06860 (MFP2)\nSolyc01g066620.3", (-90, 72)),
+        "AT2G47730": ("AT2G47730 (GSTF6)\nSolyc06g009040.3", (22, 12)),
+        "AT1G77120": ("AT1G77120 (ADH1)\nSolyc04g064710.3", (-185, 18)),
+        "AT4G33070": ("AT4G33070 (PDC1)\nSolyc09g005110.3", (18, -38)),
+        "AT3G47350": ("AT3G47350 (HSD2 - NOVEL)\nSolyc07g052270.3", (-155, 82)),
     }
 
     for idx_g, g in enumerate(gene_list):
@@ -245,7 +250,7 @@ def main():
     ax2.grid(True, linestyle="--", alpha=0.35)
     ax2.legend(loc="lower left", fontsize=8)
 
-    plt.suptitle("Análisis de Componentes Principales (PCA) sobre los 1.404 Genes de AraGEM y Ortólogos Agrícolas (Tomate/Palto)", fontsize=12.5, fontweight="bold", y=0.98)
+    plt.suptitle("Análisis de Componentes Principales (PCA) sobre los 1.404 Genes de AraGEM y Ortólogos Agrícolas (Enfoque Tomate - S. lycopersicum)", fontsize=12.5, fontweight="bold", y=0.98)
     plt.tight_layout(rect=[0, 0, 1, 0.94])
     fig2_path = os.path.join(figures_dir, "aragem_gene_pca_analysis.png")
     plt.savefig(fig2_path)

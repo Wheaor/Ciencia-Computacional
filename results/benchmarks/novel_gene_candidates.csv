@@ -1,0 +1,21 @@
+anchor_locus,anchor_pathway,candidate_locus,dist_12d_functional,dist_2d_pca,n_reactions,dominant_compartment,sample_reactions
+AT3G06860,MFP2 (Beta-Oxidacion Peroxisomal),AT5G48880,5.4611,0.7442,16,Citosol,R00238_c(acetyl-CoA C-acyltransferase); R00927_c(acetyl-CoA C-acyltransferase)
+AT3G06860,MFP2 (Beta-Oxidacion Peroxisomal),AT2G33150,5.4611,0.7442,16,Citosol,R00238_c(acetyl-CoA C-acyltransferase); R00927_c(acetyl-CoA C-acyltransferase)
+AT3G06860,MFP2 (Beta-Oxidacion Peroxisomal),AT1G04710,5.4611,0.7442,16,Citosol,R00238_c(acetyl-CoA C-acyltransferase); R00927_c(acetyl-CoA C-acyltransferase)
+AT3G06860,MFP2 (Beta-Oxidacion Peroxisomal),AT4G16800,7.7164,2.0299,10,Citosol,R03026_x(enoyl-CoA hydratase/isomeras); R03045_c(enoyl-CoA hydratase/isomeras)
+AT3G06860,MFP2 (Beta-Oxidacion Peroxisomal),AT4G16210,7.7164,2.0299,10,Citosol,R03026_x(enoyl-CoA hydratase/isomeras); R03045_c(enoyl-CoA hydratase/isomeras)
+AT2G47730,GSTF6 (Defensa Oxidativa / ROS),AT2G29480,0.0000,0.0000,20,Citosol,"R03522_c(glutathione S-transferase, p); R07002_c(glutathione S-transferase, p)"
+AT2G47730,GSTF6 (Defensa Oxidativa / ROS),AT2G29490,0.0000,0.0000,20,Citosol,"R03522_c(glutathione S-transferase, p); R07002_c(glutathione S-transferase, p)"
+AT2G47730,GSTF6 (Defensa Oxidativa / ROS),AT2G02930,0.0000,0.0000,20,Citosol,"R03522_c(glutathione S-transferase, p); R07002_c(glutathione S-transferase, p)"
+AT2G47730,GSTF6 (Defensa Oxidativa / ROS),AT3G43800,0.0000,0.0000,20,Citosol,"R03522_c(glutathione S-transferase, p); R07002_c(glutathione S-transferase, p)"
+AT2G47730,GSTF6 (Defensa Oxidativa / ROS),AT2G29440,0.0000,0.0000,20,Citosol,"R03522_c(glutathione S-transferase, p); R07002_c(glutathione S-transferase, p)"
+AT1G77120,ADH1 (Fermentacion Hipoxica),AT1G64710,0.0000,0.0000,4,Citosol,"R02124_c(alcohol dehydrogenase, putat); R08281_c(alcohol dehydrogenase, putat)"
+AT1G77120,ADH1 (Fermentacion Hipoxica),AT1G32780,0.0000,0.0000,4,Citosol,"R02124_c(alcohol dehydrogenase, putat); R08281_c(alcohol dehydrogenase, putat)"
+AT1G77120,ADH1 (Fermentacion Hipoxica),AT4G17260,0.7109,0.4105,3,Citosol,"R00703_c(L-lactate dehydrogenase, put); R01000_c(L-lactate dehydrogenase, put)"
+AT1G77120,ADH1 (Fermentacion Hipoxica),AT3G47350,0.7907,0.2313,4,Citosol,R02834_c(short-chain dehydrogenase/re); R03847_c(short-chain dehydrogenase/re)
+AT1G77120,ADH1 (Fermentacion Hipoxica),AT5G14800,1.1091,0.8117,2,Citosol,R01248_c(pyrroline-5-carboxylate redu); R03291_c(pyrroline-5-carboxylate redu)
+AT4G33070,PDC1 (Ruta Anaerobica),AT5G54960,0.0000,0.0000,2,Citosol,"R00014_c(pyruvate dehydrogenase E1 co); R00755_c(pyruvate decarboxylase, puta)"
+AT4G33070,PDC1 (Ruta Anaerobica),AT5G01320,0.0000,0.0000,2,Citosol,"R00014_c(pyruvate dehydrogenase E1 co); R00755_c(pyruvate decarboxylase, puta)"
+AT4G33070,PDC1 (Ruta Anaerobica),AT5G01330,0.0000,0.0000,2,Citosol,"R00014_c(pyruvate dehydrogenase E1 co); R00755_c(pyruvate decarboxylase, puta)"
+AT4G33070,PDC1 (Ruta Anaerobica),AT5G57850,0.4537,0.1953,3,Citosol,R02198_c(branched-chain amino acid am); R02199_c(branched-chain amino acid am)
+AT4G33070,PDC1 (Ruta Anaerobica),AT1G50110,0.5084,0.3701,2,Citosol,R02198_c(branched-chain amino acid am); R02199_c(branched-chain amino acid am)
