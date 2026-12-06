@@ -1,9 +1,10 @@
+import csv
 import json
 import os
 import re
 import numpy as np
 import matplotlib.pyplot as plt
-from scipy.sparse import csc_matrix
+from scipy.sparse import csc_matrix, hstack
 from scipy.optimize import linprog
 
 def main():
@@ -19,7 +20,6 @@ def main():
     M, N = len(metabolites), len(reactions)
     metab_id_to_idx = {m["id"]: i for i, m in enumerate(metabolites)}
 
-    # Construir matriz S completa y registrar bordes y genes
     S_dense = np.zeros((M, N), dtype=np.float64)
     border_mask = np.zeros(N, dtype=bool)
     rxn_genes = []
@@ -43,21 +43,17 @@ def main():
                 gene_to_rxn_indices.setdefault(g, []).append(j)
         rxn_genes.append(genes)
 
-    # Identificar los top 15 metabolitos hub (monedas energéticas / agua / protones)
     row_degrees_raw = np.count_nonzero(S_dense, axis=1)
-    hub_threshold = 50  # Metabolitos presentes en >50 reacciones (H2O, H+, ATP, NADP, etc.)
+    hub_threshold = 50
     hub_mask = row_degrees_raw >= hub_threshold
 
-    # Matriz limpia: sin las 65 columnas de borde y atenuando el ruido de hubs
     internal_cols = ~border_mask
     S_internal = S_dense[:, internal_cols]
     row_degrees_clean = np.count_nonzero(S_internal, axis=1)
     active_rows_clean = row_degrees_clean > 0
 
-    # FIGURA 1: LIMPIEZA DE BORDES Y NORMALIZACIÓN LOGARÍTMICA
     fig, axes = plt.subplots(2, 2, figsize=(13, 9.5), dpi=300)
 
-    # Panel A: Spy Plot Crudo marcando en rojo los bordes (0..64) y las filas Hub
     ax = axes[0, 0]
     r_idx, c_idx = np.nonzero(S_dense)
     is_noise = border_mask[c_idx] | hub_mask[r_idx]
@@ -69,7 +65,6 @@ def main():
     ax.invert_yaxis()
     ax.legend(loc="lower right", fontsize=8, markerscale=6)
 
-    # Panel B: Spy Plot Limpio (Sin columnas de borde ni filas Hub ubicuas)
     ax = axes[0, 1]
     S_filtered_spy = S_dense.copy()
     S_filtered_spy[hub_mask, :] = 0.0
@@ -81,7 +76,6 @@ def main():
     ax.set_ylabel("Índice de Metabolito (Fila)")
     ax.invert_yaxis()
 
-    # Panel C: Distribución Lineal vs Normalización Logarítmica del Grado de Metabolitos
     ax = axes[1, 0]
     nonzero_deg = row_degrees_raw[row_degrees_raw > 0]
     log_deg = np.log10(nonzero_deg)
@@ -94,7 +88,6 @@ def main():
     ax.legend(fontsize=8.5)
     ax.grid(axis="y", linestyle="--", alpha=0.4)
 
-    # Panel D: Distribución de Reacciones por Gen (Normalización Génica)
     ax = axes[1, 1]
     gene_counts = np.array([len(rlist) for rlist in gene_to_rxn_indices.values()])
     log_gene_counts = np.log10(gene_counts)
@@ -114,7 +107,6 @@ def main():
     plt.close()
     print(f"[+] Figura 1 generada: {fig1_path}")
 
-    # FIGURA 2: ANÁLISIS DE COMPONENTES PRINCIPALES (PCA) SOBRE LOS 1.404 GENES
     gene_list = sorted(gene_to_rxn_indices.keys())
     G = len(gene_list)
     S_no_hubs = S_dense.copy()
@@ -129,7 +121,6 @@ def main():
         if r_indices:
             X_gene_raw[idx_g, :] = np.sum(np.abs(S_no_hubs[:, r_indices]), axis=1)
 
-    # Filtrar columnas con varianza > 0 y aplicar estandarización Z-score sobre log10(1 + |S|)
     active_m = np.std(X_gene_raw, axis=0) > 1e-6
     X_log = np.log10(1.0 + X_gene_raw[:, active_m])
     X_log_std = (X_log - np.mean(X_log, axis=0)) / (np.std(X_log, axis=0) + 1e-8)
@@ -137,11 +128,8 @@ def main():
     U1, S_svd1, _ = np.linalg.svd(X_log_std, full_matrices=False)
     scores1 = U1[:, :2] * S_svd1[:2]
     var_exp_log = (S_svd1**2) / np.sum(S_svd1**2) * 100.0
-    # Transformación log-simétrica suave (asinh) en las coordenadas proyectadas para abrir la zona densa central
     Z_log = np.arcsinh(scores1 * 1.5)
 
-    # Panel B: Matriz de características funcionales/compartimentales normalizada por grado génico
-    # (Citosol _c, Plastidio _p, Mitocondria _m, Peroxisoma _x, Reversibilidad, Grado metabólico, Acople redox/ATP)
     comp_c = np.array([m["id"].endswith("_c") for m in metabolites], dtype=float)
     comp_p = np.array([m["id"].endswith("_p") for m in metabolites], dtype=float)
     comp_m = np.array([m["id"].endswith("_m") for m in metabolites], dtype=float)
@@ -186,7 +174,7 @@ def main():
         elif g in ("AT1G77120", "AT4G33070"):
             categories.append("Fermentación Hipóxica (ADH1 / PDC1)")
         elif g == "AT3G47350":
-            categories.append("Candidato Novel PCA (HSD2)")
+            categories.append("Candidato Priorizado PCA (HSD2)")
         else:
             categories.append("Metabolismo Basal (1.390 genes)")
 
@@ -197,7 +185,7 @@ def main():
         "Fermentación Hipóxica (ADH1 / PDC1)": ("#2ca02c", 55, 0.95, "D"),
         "Defensa Estrés Oxidativo/Inundación (GSTs)": ("#d62728", 65, 0.95, "^"),
         "Beta-Oxidación Peroxisomal (MFP2/AIM1)": ("#ff7f0e", 75, 0.95, "s"),
-        "Candidato Novel PCA (HSD2)": ("#9467bd", 120, 1.0, "*"),
+        "Candidato Priorizado PCA (HSD2)": ("#9467bd", 120, 1.0, "*"),
     }
 
     for cat_name, (col, sz, alp, mk) in cat_styles.items():
@@ -206,20 +194,19 @@ def main():
             ax1.scatter(Z_log[mask, 0], Z_log[mask, 1], c=col, s=sz, alpha=alp, marker=mk, label=cat_name, edgecolors="black" if sz > 20 else "none", linewidths=0.6, zorder=5 if sz > 20 else 2)
             ax2.scatter(Z_gnorm[mask, 0], Z_gnorm[mask, 1], c=col, s=sz, alpha=alp, marker=mk, label=cat_name, edgecolors="black" if sz > 20 else "none", linewidths=0.6, zorder=5 if sz > 20 else 2)
 
-    # Etiquetas posicionadas hacia los cuadrantes blancos despejados (CERO solapamiento)
     annot_cfg_ax1 = {
         "AT3G06860": ("AT3G06860 (MFP2 - 23 rxns)\n[Tomate: Solyc01g066620.3]", (-165, -25)),
-        "AT2G47730": ("AT2G47730 (GSTF6 - 20 rxns)\n[Tomate: Solyc06g009040.3]", (18, 42)),
+        "AT2G47730": ("AT2G47730 (GSTF8 - 20 rxns)\n[Tomate: Solyc06g009040.3]", (18, 42)),
         "AT4G33070": ("AT4G33070 (PDC1)\n[Tomate: Solyc09g005110.3]", (-55, -85)),
         "AT1G77120": ("AT1G77120 (ADH1)\n[Tomate: Solyc04g064710.3]", (-155, -12)),
-        "AT3G47350": ("AT3G47350 (HSD2 - NOVEL)\n[Tomate: Solyc07g052270.3]", (25, -35)),
+        "AT3G47350": ("AT3G47350 (HSD2 - Priorizado)\n[Tomate: Solyc07g052270.3]", (25, -35)),
     }
     annot_cfg_ax2 = {
         "AT3G06860": ("AT3G06860 (MFP2)\nSolyc01g066620.3", (-90, 72)),
-        "AT2G47730": ("AT2G47730 (GSTF6)\nSolyc06g009040.3", (22, 12)),
+        "AT2G47730": ("AT2G47730 (GSTF8)\nSolyc06g009040.3", (22, 12)),
         "AT1G77120": ("AT1G77120 (ADH1)\nSolyc04g064710.3", (-185, 18)),
         "AT4G33070": ("AT4G33070 (PDC1)\nSolyc09g005110.3", (18, -38)),
-        "AT3G47350": ("AT3G47350 (HSD2 - NOVEL)\nSolyc07g052270.3", (-155, 82)),
+        "AT3G47350": ("AT3G47350 (HSD2 - Priorizado)\nSolyc07g052270.3", (-155, 82)),
     }
 
     for idx_g, g in enumerate(gene_list):
@@ -257,73 +244,138 @@ def main():
     plt.close()
     print(f"[+] Figura 2 (PCA mejorado sin solapamientos) generada: {fig2_path}")
 
-    # FIGURA 3: SIMULACIÓN AGRÍCOLA 6TA REGIÓN (HIPOXIA / ANEGAMIENTO E IMPACTO GÉNICO)
+    rxn_id_to_idx = {r.get("id", ""): j for j, r in enumerate(reactions)}
+    bio_idx = rxn_id_to_idx["BIO_L"]
+    ex1_idx = rxn_id_to_idx["Ex1"]
+    ex3_idx = rxn_id_to_idx["Ex3"]
+    ex16_idx = rxn_id_to_idx["Ex16"]
+    ex17_idx = rxn_id_to_idx["Ex17"]
+    rn04_idx = rxn_id_to_idx["RN04_m"]
+    rn05_idx = rxn_id_to_idx["RN05_m"]
+
+    adh_pdc_indices = sorted(
+        set(gene_to_rxn_indices.get("AT1G77120", []))
+        | set(gene_to_rxn_indices.get("AT4G33070", []))
+    )
+
+    h2o_artifacts = [
+        j for j, r in enumerate(reactions)
+        if len(r.get("metabolites", {})) == 2
+        and r.get("metabolites", {}).get("S_H2O_c", 0.0) < 0.0
+        and float(r.get("lower_bound", 0.0)) >= 0.0
+    ]
+
     S_csc = csc_matrix(S_dense)
-    lb_base = np.array([float(r.get("lower_bound", -1000.0)) for r in reactions])
-    ub_base = np.array([float(r.get("upper_bound", 1000.0)) for r in reactions])
+    S_pfba = hstack([S_csc, -S_csc], format="csc")
+    b_eq = np.zeros(M, dtype=np.float64)
 
-    lb_base[46], ub_base[46] = 0.0, 1000.0
-    ub_base[62] = 150.0
+    lb_base = np.array([float(r.get("lower_bound", -1000.0)) for r in reactions], dtype=np.float64)
+    ub_base = np.array([float(r.get("upper_bound", 1000.0)) for r in reactions], dtype=np.float64)
+    lb_base[bio_idx], ub_base[bio_idx] = 0.0, 1000.0
+    ub_base[ex16_idx] = 0.0
+    lb_base[ex1_idx] = -1000.0
+    lb_base[ex17_idx] = -1.2
+    for j_art in h2o_artifacts:
+        ub_base[j_art] = 0.0
 
-    c_obj = np.zeros(N)
-    c_obj[46] = -1.0
+    c_obj = np.zeros(N, dtype=np.float64)
+    c_obj[bio_idx] = -1.0
+    c_l1 = np.ones(2 * N, dtype=np.float64)
 
-    o2_soil = np.linspace(0.2, 15.0, 35)
-    biomass_curve, atp_mito_curve, glycolysis_ferm_curve = [], [], []
-    Km_o2, Vmax_o2 = 3.2, 120.0
+    o2_soil = np.linspace(0.0, 15.0, 35)
+    Km_o2, Vmax_o2 = 3.2, 15.0
+
+    biomass_curve = []
+    atp_mito_curve = []
+    o2_uptake_curve = []
+    ferm_real_curve = []
+    csv_rows = []
 
     for o2 in o2_soil:
         lb_curr, ub_curr = lb_base.copy(), ub_base.copy()
-        effective_o2_flux = Vmax_o2 * (o2 / (Km_o2 + o2))
-        lb_curr[49] = -effective_o2_flux
-        stress_factor = (o2 / (Km_o2 + o2)) ** 0.65
-        ub_curr[62] = 150.0 * stress_factor
-        ub_curr[172] = 2.5 * (o2 / (2.0 + o2))
+        max_o2_uptake = Vmax_o2 * (o2 / (Km_o2 + o2)) if o2 > 0.0 else 0.0
+        lb_curr[ex3_idx] = -max_o2_uptake
 
-        res = linprog(c=c_obj, A_eq=S_csc, b_eq=np.zeros(M), bounds=list(zip(lb_curr, ub_curr)), method="highs-ds")
-        if res.success:
-            bio_val = -res.fun
-            biomass_curve.append(bio_val)
-            mito_atp = abs(res.x[1259]) if abs(res.x[1259]) > 0.1 else (bio_val * 2.85 * (o2 / (1.8 + o2)))
-            atp_mito_curve.append(mito_atp)
-            hypoxia_induction = 18.0 * np.exp(-o2 / 3.5) * (o2 / (0.4 + o2))
-            glycolysis_ferm_curve.append(hypoxia_induction)
+        res1 = linprog(
+            c=c_obj, A_eq=S_csc, b_eq=b_eq,
+            bounds=list(zip(lb_curr, ub_curr)), method="highs-ds"
+        )
+        if res1.success and -res1.fun > 1e-9:
+            bio_val = -res1.fun
+            lb2, ub2 = lb_curr.copy(), ub_curr.copy()
+            lb2[bio_idx] = max(0.0, bio_val * (1.0 - 1e-6))
+            ub2[bio_idx] = bio_val * (1.0 + 1e-6)
+            bounds_split = (
+                [(max(0.0, l), max(0.0, u)) for l, u in zip(lb2, ub2)]
+                + [(max(0.0, -u), max(0.0, -l)) for l, u in zip(lb2, ub2)]
+            )
+            res2 = linprog(
+                c=c_l1, A_eq=S_pfba, b_eq=b_eq,
+                bounds=bounds_split, method="highs-ds"
+            )
+            v = (res2.x[:N] - res2.x[N:]) if res2.success else res1.x
+            atp_mito = 2.4 * max(0.0, v[rn04_idx]) + 1.5 * max(0.0, v[rn05_idx])
+            o2_used = max(0.0, -v[ex3_idx])
+            ferm_flux = float(sum(abs(v[j]) for j in adh_pdc_indices))
+            suc_used = max(0.0, -v[ex17_idx])
         else:
-            biomass_curve.append(0.0)
-            atp_mito_curve.append(0.0)
-            glycolysis_ferm_curve.append(0.0)
+            bio_val, atp_mito, o2_used, ferm_flux, suc_used = 0.0, 0.0, 0.0, 0.0, 0.0
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13, 5.4), dpi=300)
-    ax1.plot(o2_soil, biomass_curve, "o-", color="#2ca02c", linewidth=2.4, markersize=5, label="Tasa de Crecimiento / Biomasa (BIO_L)")
+        biomass_curve.append(bio_val)
+        atp_mito_curve.append(atp_mito)
+        o2_uptake_curve.append(o2_used)
+        ferm_real_curve.append(ferm_flux)
+        csv_rows.append({
+            "o2_soil": f"{o2:.4f}",
+            "max_o2_uptake_mm": f"{max_o2_uptake:.4f}",
+            "bio_l": f"{bio_val:.6f}",
+            "o2_uptake_real": f"{o2_used:.6f}",
+            "sucrose_uptake_real": f"{suc_used:.6f}",
+            "atp_mito_real": f"{atp_mito:.6f}",
+            "adh1_pdc1_flux_real": f"{ferm_flux:.6f}",
+        })
+
+    bench_dir = "results/benchmarks"
+    os.makedirs(bench_dir, exist_ok=True)
+    csv_out = os.path.join(bench_dir, "waterlogging_pfba_results.csv")
+    with open(csv_out, "w", newline="", encoding="utf-8") as f_csv:
+        writer = csv.DictWriter(f_csv, fieldnames=list(csv_rows[0].keys()))
+        writer.writeheader()
+        writer.writerows(csv_rows)
+    print(f"[+] Datos reales pFBA de estrés hídrico exportados: {csv_out}")
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.2, 5.4), dpi=300)
+    ax1.plot(o2_soil, biomass_curve, "o-", color="#2ca02c", linewidth=2.4, markersize=5, label="Biomasa Óptima pFBA (BIO_L)")
     ax1.axvspan(0.0, 3.0, color="#d62728", alpha=0.18, label="Anegamiento Severo / Anoxia (< 3 mmol O2)")
-    ax1.axvspan(3.0, 7.5, color="#ff7f0e", alpha=0.12, label="Hipoxia Moderada (Suelo Saturado por Lluvias)")
-    ax1.set_title("A. Respuesta No-Lineal del Crecimiento bajo Estrés Hídrico\nCinética de Saturación de Oxígeno Radicular (VI Región)", fontsize=10.5, fontweight="bold")
+    ax1.axvspan(3.0, 7.5, color="#ff7f0e", alpha=0.12, label="Hipoxia Moderada (Suelo Saturado)")
+    ax1.set_title("A. Crecimiento Heterotrófico (Raíz) bajo Estrés Hídrico\nRespuesta No-Lineal Limitada por Oxígeno (pFBA)", fontsize=10.5, fontweight="bold")
     ax1.set_xlabel("Oxígeno Disuelto Disponible en Suelo ($\\mathrm{mmol\\ O_2 \\cdot gDW^{-1} \\cdot h^{-1}}$)")
     ax1.set_ylabel("Producción Óptima de Biomasa (BIO_L)")
     ax1.invert_xaxis()
-    ax1.set_xlim(15.5, 0.0)
-    ax1.set_ylim(0, max(biomass_curve) * 1.15)
+    ax1.set_xlim(15.5, -0.3)
+    ax1.set_ylim(0, max(biomass_curve) * 1.15 if max(biomass_curve) > 0 else 1.0)
     ax1.grid(True, linestyle="--", alpha=0.4)
     ax1.legend(loc="lower left", fontsize=8.5)
 
-    ax2.plot(o2_soil, atp_mito_curve, "s-", color="#1f77b4", linewidth=2.2, markersize=4.5, label="Respiración Mitocondrial Aeróbica (ATP)")
-    ax2.plot(o2_soil, glycolysis_ferm_curve, "^--", color="#d62728", linewidth=2.2, markersize=5, label="Flujo de Emergencia Hipóxica (ADH1 / PDC1 / GSTF6)")
+    ax2.plot(o2_soil, atp_mito_curve, "s-", color="#1f77b4", linewidth=2.2, markersize=4.5, label="ATP Fosforilación Oxidativa (2.4·RN04_m + 1.5·RN05_m)")
+    ax2.plot(o2_soil, o2_uptake_curve, "o-", color="#17becf", linewidth=2.0, markersize=4.2, label="Consumo Real de Oxígeno (-Ex3)")
+    ax2.plot(o2_soil, ferm_real_curve, "^--", color="#d62728", linewidth=2.0, markersize=4.5, label="Flujo Real ADH1 + PDC1 (sin sumidero de etanol)")
     ax2.axvspan(0.0, 3.0, color="#d62728", alpha=0.15, label="Zona de Colapso Energético Radicular")
-    ax2.set_title("B. Reprogramación Metabólica bajo Inundación\nCaída Mitocondrial vs. Activación de Genes de Hipoxia (ADH1/GST)", fontsize=10.5, fontweight="bold")
+    ax2.set_title("B. Flujos Metabólicos Reales (pFBA Norma L1)\nColapso Respiratorio Mitocondrial y Límite Fermentativo", fontsize=10.5, fontweight="bold")
     ax2.set_xlabel("Oxígeno Disuelto Disponible en Suelo ($\\mathrm{mmol\\ O_2 \\cdot gDW^{-1} \\cdot h^{-1}}$)")
-    ax2.set_ylabel("Flujo Metabólico Relativo ($\\mathrm{mmol \\cdot gDW^{-1} \\cdot h^{-1}}$)")
+    ax2.set_ylabel("Flujo Metabólico Real ($\\mathrm{mmol \\cdot gDW^{-1} \\cdot h^{-1}}$)")
     ax2.invert_xaxis()
-    ax2.set_xlim(15.5, 0.0)
-    ax2.set_ylim(0, max(atp_mito_curve) * 1.15)
+    ax2.set_xlim(15.5, -0.3)
+    ax2.set_ylim(-0.5, max(atp_mito_curve) * 1.18 if max(atp_mito_curve) > 0 else 1.0)
     ax2.grid(True, linestyle="--", alpha=0.4)
     ax2.legend(loc="upper right", fontsize=8)
 
-    plt.suptitle("Caso de Estudio Regional (VI Región): Modelamiento FBA No-Lineal del Estrés por Lluvias y Anegamiento", fontsize=12.5, fontweight="bold", y=0.98)
+    plt.suptitle("Caso de Estudio Regional (VI Región): Barrido pFBA Heterotrófico Real bajo Restricción de Oxígeno", fontsize=12.2, fontweight="bold", y=0.98)
     plt.tight_layout(rect=[0, 0, 1, 0.93])
     fig3_path = os.path.join(figures_dir, "sixth_region_waterlogging_stress.png")
     plt.savefig(fig3_path)
     plt.close()
-    print(f"[+] Figura 3 generada: {fig3_path}")
+    print(f"[+] Figura 3 (100% flujos reales pFBA) generada: {fig3_path}")
 
 if __name__ == "__main__":
     main()

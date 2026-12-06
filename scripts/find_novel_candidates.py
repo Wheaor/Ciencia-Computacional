@@ -44,7 +44,6 @@ def main():
     G = len(gene_list)
     gene_to_idx = {g: i for i, g in enumerate(gene_list)}
 
-    # 1. Replicar PCA Estequiométrico (scores1)
     X_gene_raw = np.zeros((G, M), dtype=np.float64)
     for idx_g, g in enumerate(gene_list):
         r_indices = [r for r in gene_to_rxn_indices[g] if not border_mask[r]]
@@ -57,7 +56,6 @@ def main():
     U1, S_svd1, _ = np.linalg.svd(X_log_std, full_matrices=False)
     scores1 = U1[:, :2] * S_svd1[:2]
 
-    # 2. Replicar Matriz de 12 Descriptores Funcionales (F_std y Z_gnorm)
     comp_c = np.array([m["id"].endswith("_c") for m in metabolites], dtype=float)
     comp_p = np.array([m["id"].endswith("_p") for m in metabolites], dtype=float)
     comp_m = np.array([m["id"].endswith("_m") for m in metabolites], dtype=float)
@@ -91,7 +89,6 @@ def main():
     U2, S_svd2, _ = np.linalg.svd(F_std, full_matrices=False)
     Z_gnorm = U2[:, :2] * S_svd2[:2]
 
-    # Genes ya clasificados como controles positivos en advanced_bio_analysis.py
     known_genes = {
         "AT2G47730", "AT1G02920", "AT1G02930", "AT1G02940", "AT1G02950",
         "AT1G65820", "AT2G30860", "AT3G03190", "AT2G29460",
@@ -100,7 +97,7 @@ def main():
 
     anchors = {
         "AT3G06860": "MFP2 (Beta-Oxidacion Peroxisomal)",
-        "AT2G47730": "GSTF6 (Defensa Oxidativa / ROS)",
+        "AT2G47730": "GSTF8 (Defensa Oxidativa / ROS)",
         "AT1G77120": "ADH1 (Fermentacion Hipoxica)",
         "AT4G33070": "PDC1 (Ruta Anaerobica)"
     }
@@ -109,7 +106,7 @@ def main():
     rows_out = []
 
     print("==========================================================================================")
-    print("  CANDIDATOS NOVEL POR VECINDAD EN ESPACIO FUNCIONAL PCA (GUILT-BY-ASSOCIATION)")
+    print("  CANDIDATOS PRIORIZADOS POR VECINDAD EN ESPACIO FUNCIONAL PCA")
     print("==========================================================================================")
 
     for anchor_id, anchor_desc in anchors.items():

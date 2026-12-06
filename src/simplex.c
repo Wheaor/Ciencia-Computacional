@@ -33,16 +33,6 @@ static SimplexResult* revised_simplex_two_phase(
     const int32_t M = (csc != NULL) ? csc->rows : dense->rows;
     const int32_t N = (csc != NULL) ? csc->cols : dense->cols;
 
-    /*
-     * Descomposición general con desplazamiento a cotas factibles:
-     * Para toda reacción j:
-     *   - Si lb_j >= 0: v_j >= lb_j >= 0
-     *   - Si ub_j <= 0: v_j <= ub_j <= 0
-     *   - Si lb_j < 0 < ub_j: se descompone en v_j = v_j^+ - v_j^-
-     *     con v_j^+ in [0, ub_j] y v_j^- in [0, -lb_j].
-     * De este modo todas las variables estructurales tienen cotas reales [lb, ub]
-     * y podemos inicializarlas dentro de su dominio válido.
-     */
     const int32_t N2 = 2 * N;
     const int32_t VARS = N2 + M;
 
@@ -67,7 +57,6 @@ static SimplexResult* revised_simplex_two_phase(
         exit(EXIT_FAILURE);
     }
 
-    /* 1. Configurar variables estructurales respetando lb_j > 0 o ub_j < 0 */
     for (int32_t j = 0; j < N; ++j) {
         double l = bounds->lower_bounds[j];
         double u = bounds->upper_bounds[j];
@@ -93,7 +82,6 @@ static SimplexResult* revised_simplex_two_phase(
             x[N + j]  = -u;
             state[N + j] = VAR_AT_LB;
         } else {
-            /* l < 0 < u */
             lb[j] = 0.0;
             ub[j] = u;
             x[j]  = 0.0;
@@ -107,7 +95,6 @@ static SimplexResult* revised_simplex_two_phase(
         v_init[j] = x[j] - x[N + j];
     }
 
-    /* 2. Calcular desbalance inicial S * v_init para configurar Fase I */
     if (csc != NULL) {
         csc_matvec(csc, v_init, sv_init);
     } else {
@@ -117,7 +104,7 @@ static SimplexResult* revised_simplex_two_phase(
     double initial_infeasibility = 0.0;
     for (int32_t i = 0; i < M; ++i) {
         int32_t art_idx = N2 + i;
-        double rhs_i = -sv_init[i]; /* Queremos S*v + s_i * a_i = 0 => s_i * a_i = - (S*v_init)_i */
+        double rhs_i = -sv_init[i];
         if (rhs_i >= 0.0) {
             art_sign[i] = 1.0;
             x[art_idx]  = rhs_i;
@@ -140,12 +127,11 @@ static SimplexResult* revised_simplex_two_phase(
     double pricing_accum_ms = 0.0;
     SimplexStatus status = SIMPLEX_MAX_ITER;
 
-    /* Configurar vector objetivo según la fase inicial */
     if (phase == 1) {
         memset(obj, 0, (size_t)VARS * sizeof(double));
         for (int32_t i = 0; i < M; ++i) {
             if (ub[N2 + i] > 0.0) {
-                obj[N2 + i] = -1.0; /* Minimizar la suma de artificiales <=> Maximizar -sum(a_i) */
+                obj[N2 + i] = -1.0;
             }
         }
     } else {
@@ -157,7 +143,6 @@ static SimplexResult* revised_simplex_two_phase(
 
     int32_t total_iter = 0;
     while (total_iter < max_iter) {
-        /* PASO 1: Calcular multiplicadores pi^T = c_B^T * B^-1 */
         memset(pi, 0, (size_t)M * sizeof(double));
         for (int32_t r = 0; r < M; ++r) {
             double cb_r = obj[basis[r]];
@@ -169,7 +154,6 @@ static SimplexResult* revised_simplex_two_phase(
             }
         }
 
-        /* PASO 2: PRICING (Selección de variable entrante q) */
         clock_gettime(CLOCK_MONOTONIC, &tp0);
         int32_t entering_q = -1;
         double best_rc = EPS_OPT;
@@ -240,7 +224,6 @@ static SimplexResult* revised_simplex_two_phase(
         clock_gettime(CLOCK_MONOTONIC, &tp1);
         pricing_accum_ms += elapsed_ms(tp0, tp1);
 
-        /* Verificar si no hay más columnas mejorables en la fase actual */
         if (entering_q == -1) {
             if (phase == 1) {
                 double art_sum = 0.0;
@@ -251,7 +234,6 @@ static SimplexResult* revised_simplex_two_phase(
                     status = SIMPLEX_INFEASIBLE;
                     break;
                 }
-                /* Transición limpia de Fase I a Fase II */
                 for (int32_t i = 0; i < M; ++i) {
                     x[N2 + i]   = 0.0;
                     ub[N2 + i]  = 0.0;
@@ -269,7 +251,6 @@ static SimplexResult* revised_simplex_two_phase(
             }
         }
 
-        /* PASO 3: FTRAN (d = B^-1 * A_q) */
         int32_t orig_col = (entering_q < N) ? entering_q : (entering_q - N);
         double sign_col  = (entering_q < N) ? 1.0 : -1.0;
         double move_dir  = (state[entering_q] == VAR_AT_LB) ? 1.0 : -1.0;
@@ -300,7 +281,6 @@ static SimplexResult* revised_simplex_two_phase(
             }
         }
 
-        /* PASO 4: Ratio Test */
         double max_step = ub[entering_q] - lb[entering_q];
         int32_t leaving_row = -1;
         VarState leaving_new_state = VAR_AT_LB;
@@ -333,7 +313,6 @@ static SimplexResult* revised_simplex_two_phase(
             }
         }
 
-        /* PASO 5: Actualizar variables y Base */
         if (leaving_row == -1) {
             x[entering_q] += move_dir * max_step;
             for (int32_t r = 0; r < M; ++r) {

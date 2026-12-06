@@ -33,7 +33,6 @@ def main():
     color_dense = "#d62728"
     color_csc = "#2ca02c"
 
-    # Panel 1: Tiempo de Pricing (Escala Log)
     prc_dense = [data[m]["Dense"]["prc_mean"] for m in models]
     prc_dense_std = [data[m]["Dense"]["prc_std"] for m in models]
     prc_csc = [data[m]["CSC"]["prc_mean"] for m in models]
@@ -46,7 +45,9 @@ def main():
 
     ax1.set_yscale("log")
     ax1.set_ylabel("Tiempo Acumulado de Pricing (ms - Escala Log)", fontsize=10)
-    ax1.set_title("Rendimiento en Fase de Pricing ($\pi^T S$)\nSpeedup: 5.6x (E. coli) vs. >300x (AraGEM)", fontsize=11, fontweight="bold")
+    sp_prc_ecoli = prc_dense[0] / prc_csc[0]
+    sp_prc_aragem = prc_dense[1] / prc_csc[1]
+    ax1.set_title(f"Rendimiento en Fase de Pricing ($\\pi^T S$)\nSpeedup: {sp_prc_ecoli:.2f}x (E. coli) vs. {sp_prc_aragem:.1f}x (AraGEM)", fontsize=11, fontweight="bold")
     ax1.set_xticks(x)
     ax1.set_xticklabels([f"{m}\n({data[m]['CSC']['iters']} iter)" for m in models], fontsize=10, fontweight="bold")
     ax1.legend()
@@ -62,7 +63,6 @@ def main():
         ax1.text(rect.get_x() + rect.get_width()/2., (h + std) * 1.15, f"{h:.3f} ms",
                  ha="center", va="bottom", fontsize=8.5, fontweight="bold")
 
-    # Panel 2: Tiempo Total del Solver Simplex (Escala Log)
     tot_dense = [data[m]["Dense"]["tot_mean"] for m in models]
     tot_dense_std = [data[m]["Dense"]["tot_std"] for m in models]
     tot_csc = [data[m]["CSC"]["tot_mean"] for m in models]

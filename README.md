@@ -1,34 +1,41 @@
-# Optimizacion de Solucionadores FBA mediante Matrices Dispersas CSC en AraGEM
+# Optimización de Solucionadores FBA mediante Matrices Dispersas CSC en AraGEM
+
+Implementación en C11 de un solucionador Simplex Revisado de Dos Fases para variables acotadas comparando almacenamiento **Denso** vs. **CSC (Compressed Sparse Column)** sobre `E_coli_core` (control) y `AraGEM` (objetivo), junto con análisis multivariado (PCA) y priorización de ortólogos en *Solanum lycopersicum*.
 
 ## Estructura del Proyecto
-* `src/`: Motor Simplex Revisado de Dos Fases y algebra matricial (CSC vs. Densa) en C11 (`fba_matrix.c`, `simplex.c`, `main.c`).
-* `scripts/`: Preprocesamiento, auditoria de oraculo (HiGHS), analisis genetico PCA y simulacion de estres hidrico (`preprocess.py`, `advanced_bio_analysis.py`, `plot_*.py`).
-* `data/raw/`: Modelos metabolicos originales (`aragem_fba.json` y `e_coli_core.json`).
-* `results/`: Tablas CSV de benchmarks (`benchmarks/`) y figuras en 300 DPI (`figures/`).
-* `docs/`: Documentacion tecnica (`bitacora_decisiones.md` e `historial_iteraciones_y_errores.md`).
+* `src/`: Motor Simplex Revisado de Dos Fases y estructuras matriciales Densa/CSC en C11 (`fba_matrix.c`, `simplex.c`, `main.c`).
+* `scripts/`: Preprocesamiento binario (`preprocess.py`), verificación con SciPy HiGHS (`verify_ground_truth.py`), gráficos del solver (`plot_simplex_results.py`), búsqueda en 12D (`find_novel_candidates.py`) y análisis bioinformático (`advanced_bio_analysis.py`).
+* `data/raw/`: Modelos metabólicos originales (`e_coli_core.json` y `aragem_fba.json`).
+* `results/`: Benchmarks CSV (`benchmarks/`) y figuras en 300 DPI (`figures/`).
+* `docs/`: Bitácora de decisiones, historial de iteraciones y tabla de ortólogos en tomate.
 
-## Instrucciones Rapidas de Ejecucion (Linux / WSL2)
+## Reproducción Completa (Linux / WSL2)
 
-1. Crear entorno virtual e instalar dependencias de Python:
+Requisitos: `gcc` (C11), `make`, `valgrind` y Python 3.10+.
+
+1. Crear entorno virtual e instalar dependencias:
 
     python3 -m venv .venv
     source .venv/bin/activate
-    pip install numpy scipy matplotlib
+    pip install -r requirements.txt
 
-2. Generar archivos binarios (.bin) desde los modelos JSON:
+2. Generar los arreglos binarios (`.bin`) y verificar el oráculo SciPy HiGHS:
 
     python3 scripts/preprocess.py
+    python3 scripts/verify_ground_truth.py
 
-3. Compilar y ejecutar el Benchmark Estadistico en C:
+3. Compilar y ejecutar el benchmark estadístico en C11 (`E_coli_core` N=30, `AraGEM` N=5):
 
     make clean && make run
 
-4. Ejecutar auditoria de memoria con Valgrind:
+4. Ejecutar la auditoría de memoria dinámica con Valgrind:
 
     make memcheck
 
-5. Generar todos los graficos (Benchmarks, Log-normalizacion, PCA Genetico y Estres Hidrico):
+5. Regenerar los gráficos del solver, tabla de candidatos 12D y figuras bioinformáticas:
 
-    python3 scripts/plot_benchmarks.py
     python3 scripts/plot_simplex_results.py
+    python3 scripts/find_novel_candidates.py
     python3 scripts/advanced_bio_analysis.py
+
+*(Nota: `scripts/plot_benchmarks.py` reproduce únicamente la figura preliminar histórica del kernel S*v a partir del archivo archivado `results/benchmarks/preliminary_benchmark.csv`.)*

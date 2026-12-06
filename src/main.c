@@ -55,9 +55,9 @@ static void run_model_evaluation(
            model_label, csc->rows, csc->cols, csc->nnz, sparsity);
     printf("====================================================================\n");
     printf("[*] Norma Frobenius CSC  : %.8f (Diff vs Densa: %.2e)\n", norm_csc, norm_diff);
-    printf("[*] Memoria RAM Densa    : %10zu B (%8.2f KB)\n",
+    printf("[*] Almacenamiento S Den : %10zu B (%8.2f KB)\n",
            dense->memory_bytes, (double)dense->memory_bytes / 1024.0);
-    printf("[*] Memoria RAM CSC      : %10zu B (%8.2f KB) [Compresión: %.1fx]\n",
+    printf("[*] Almacenamiento S CSC : %10zu B (%8.2f KB) [Compresión: %.1fx]\n",
            csc->memory_bytes, (double)csc->memory_bytes / 1024.0,
            (double)dense->memory_bytes / (double)csc->memory_bytes);
     printf("--------------------------------------------------------------------\n");
@@ -79,9 +79,6 @@ static void run_model_evaluation(
         if (res_csc) simplex_result_free(res_csc);
         if (res_den) simplex_result_free(res_den);
         res_csc = simplex_solve_csc(csc, bounds, 6000);
-        /* En memcheck_mode de AraGEM evitamos los 8 minutos de matriz densa bajo Valgrind,
-           ya que dense_from_csc, dense_frobenius_norm y el solver denso completo ya se
-           auditan al 100% en las 88 iteraciones de E_coli_core */
         if (!memcheck_mode || csc->rows < 500) {
             res_den = simplex_solve_dense(dense, bounds, 6000);
             den_tot_t[r] = res_den->solve_time_ms;
@@ -150,7 +147,9 @@ int main(int argc, char **argv) {
     const char *csv_path = "results/benchmarks/simplex_benchmark.csv";
     if (!memcheck_mode) {
         csv = fopen(csv_path, "w");
-        if (csv) {
+        if (!csv) {
+            fprintf(stderr, "[WARN] No se pudo crear %s\n", csv_path);
+        } else {
             fprintf(csv, "model,format,rows,cols,nnz,memory_bytes,load_ms,p1_iter,p2_iter,total_iter,objective,max_residual,max_bound_viol,pricing_mean_ms,pricing_std_ms,total_mean_ms,total_std_ms\n");
         }
     }

@@ -28,7 +28,6 @@ def main():
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11, 5), dpi=300)
     colors = ["#d62728", "#2ca02c"]
 
-    # Panel 1: Huella de Memoria (Escala Logarítmica para apreciar los órdenes de magnitud)
     bars1 = ax1.bar(formats, mem_kb, color=colors, width=0.5, edgecolor="black", alpha=0.85)
     ax1.set_yscale("log")
     ax1.set_title(f"Huella de Memoria en RAM (Escala Log)\nCompresión: {mem_ratio:.1f}x menos memoria", fontsize=11, fontweight="bold")
@@ -43,7 +42,6 @@ def main():
         ax1.text(bar.get_x() + bar.get_width()/2.0, yval * 1.15, label,
                  ha="center", va="bottom", fontsize=9, fontweight="bold")
 
-    # Panel 2: Tiempo de Ejecución (5000 operaciones S*v)
     bars2 = ax2.bar(formats, time_ms, color=colors, width=0.5, edgecolor="black", alpha=0.85)
     ax2.set_yscale("log")
     ax2.set_title(f"Tiempo de Cómputo (5.000 op. S·v)\nSpeedup Empírico: {speedup:.2f}x más rápido", fontsize=11, fontweight="bold")

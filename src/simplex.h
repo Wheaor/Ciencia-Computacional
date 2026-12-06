@@ -19,13 +19,13 @@ typedef struct {
     double        objective_value;
     double        solve_time_ms;
     double        pricing_time_ms;
-    double        *fluxes;              /* Vector solución v (tamaño N) */
-    double        max_residual;         /* Error estequiométrico máx ||S*v||_inf */
-    double        max_bound_violation;  /* Violación máxima de cotas LB <= v <= UB */
+    double        *fluxes;
+    double        max_residual;
+    double        max_bound_violation;
 } SimplexResult;
 
 SimplexResult* simplex_solve_csc(const CSCMatrix *S, const FBAModelBounds *bounds, int32_t max_iter);
 SimplexResult* simplex_solve_dense(const DenseMatrix *S, const FBAModelBounds *bounds, int32_t max_iter);
 void simplex_result_free(SimplexResult *res);
 
-#endif /* SIMPLEX_H */
+#endif

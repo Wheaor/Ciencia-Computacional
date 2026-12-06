@@ -1,9 +1,0 @@
-{
-  "model_name": "MODEL1507180028",
-  "rows_M": 1737,
-  "cols_N": 1601,
-  "nnz": 6385,
-  "dense_bytes": 22247496,
-  "csc_bytes": 83028,
-  "sparsity_percent": 99.77040112738979
-}

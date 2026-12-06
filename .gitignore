@@ -10,3 +10,4 @@ solver_fba
 
 # Ignorar archivos temporales de datos binarios procesados (se regeneran con preprocess.py)
 data/processed/*.bin
+contexto_TI_completo.txt

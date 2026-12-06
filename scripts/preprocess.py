@@ -72,7 +72,6 @@ def process_model(raw_path, prefix_name, force_canonical_aragem=False):
     upper_bounds.tofile(f"{out_prefix}_upper_bounds.bin")
     objective.tofile(f"{out_prefix}_objective.bin")
 
-    # Calcular Ground Truth con HiGHS
     S_csc = csc_matrix((values, row_indices, col_pointers), shape=(M, N))
     res = linprog(c=-objective, A_eq=S_csc, b_eq=np.zeros(M), bounds=list(zip(lower_bounds, upper_bounds)), method="highs-ds")
     gt_val = -res.fun if res.success else 0.0

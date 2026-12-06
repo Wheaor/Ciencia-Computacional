@@ -22,6 +22,7 @@ $(BUILD_DIR)/%.o: $(SRC_DIR)/%.c $(HDRS)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 run: $(TARGET)
+	@mkdir -p results/benchmarks
 	./$(TARGET)
 
 memcheck: $(TARGET)

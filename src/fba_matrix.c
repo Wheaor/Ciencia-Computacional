@@ -69,7 +69,6 @@ DenseMatrix* dense_from_csc(const CSCMatrix *csc) {
     size_t total_cells = (size_t)csc->rows * (size_t)csc->cols;
     dense->memory_bytes = total_cells * sizeof(double);
 
-    /* calloc inicializa automáticamente las 2.780.937 celdas en 0.0 */
     dense->data = (double*)calloc(total_cells, sizeof(double));
     if (!dense->data) {
         fprintf(stderr, "[ERROR] Fallo de asignación de memoria para Matriz Densa.\n");

@@ -4,11 +4,11 @@ AT3G06860,MFP2 (Beta-Oxidacion Peroxisomal),AT2G33150,5.4611,0.7442,16,Citosol,R
 AT3G06860,MFP2 (Beta-Oxidacion Peroxisomal),AT1G04710,5.4611,0.7442,16,Citosol,R00238_c(acetyl-CoA C-acyltransferase); R00927_c(acetyl-CoA C-acyltransferase)
 AT3G06860,MFP2 (Beta-Oxidacion Peroxisomal),AT4G16800,7.7164,2.0299,10,Citosol,R03026_x(enoyl-CoA hydratase/isomeras); R03045_c(enoyl-CoA hydratase/isomeras)
 AT3G06860,MFP2 (Beta-Oxidacion Peroxisomal),AT4G16210,7.7164,2.0299,10,Citosol,R03026_x(enoyl-CoA hydratase/isomeras); R03045_c(enoyl-CoA hydratase/isomeras)
-AT2G47730,GSTF6 (Defensa Oxidativa / ROS),AT2G29480,0.0000,0.0000,20,Citosol,"R03522_c(glutathione S-transferase, p); R07002_c(glutathione S-transferase, p)"
-AT2G47730,GSTF6 (Defensa Oxidativa / ROS),AT2G29490,0.0000,0.0000,20,Citosol,"R03522_c(glutathione S-transferase, p); R07002_c(glutathione S-transferase, p)"
-AT2G47730,GSTF6 (Defensa Oxidativa / ROS),AT2G02930,0.0000,0.0000,20,Citosol,"R03522_c(glutathione S-transferase, p); R07002_c(glutathione S-transferase, p)"
-AT2G47730,GSTF6 (Defensa Oxidativa / ROS),AT3G43800,0.0000,0.0000,20,Citosol,"R03522_c(glutathione S-transferase, p); R07002_c(glutathione S-transferase, p)"
-AT2G47730,GSTF6 (Defensa Oxidativa / ROS),AT2G29440,0.0000,0.0000,20,Citosol,"R03522_c(glutathione S-transferase, p); R07002_c(glutathione S-transferase, p)"
+AT2G47730,GSTF8 (Defensa Oxidativa / ROS),AT2G29480,0.0000,0.0000,20,Citosol,"R03522_c(glutathione S-transferase, p); R07002_c(glutathione S-transferase, p)"
+AT2G47730,GSTF8 (Defensa Oxidativa / ROS),AT2G29490,0.0000,0.0000,20,Citosol,"R03522_c(glutathione S-transferase, p); R07002_c(glutathione S-transferase, p)"
+AT2G47730,GSTF8 (Defensa Oxidativa / ROS),AT2G02930,0.0000,0.0000,20,Citosol,"R03522_c(glutathione S-transferase, p); R07002_c(glutathione S-transferase, p)"
+AT2G47730,GSTF8 (Defensa Oxidativa / ROS),AT3G43800,0.0000,0.0000,20,Citosol,"R03522_c(glutathione S-transferase, p); R07002_c(glutathione S-transferase, p)"
+AT2G47730,GSTF8 (Defensa Oxidativa / ROS),AT2G29440,0.0000,0.0000,20,Citosol,"R03522_c(glutathione S-transferase, p); R07002_c(glutathione S-transferase, p)"
 AT1G77120,ADH1 (Fermentacion Hipoxica),AT1G64710,0.0000,0.0000,4,Citosol,"R02124_c(alcohol dehydrogenase, putat); R08281_c(alcohol dehydrogenase, putat)"
 AT1G77120,ADH1 (Fermentacion Hipoxica),AT1G32780,0.0000,0.0000,4,Citosol,"R02124_c(alcohol dehydrogenase, putat); R08281_c(alcohol dehydrogenase, putat)"
 AT1G77120,ADH1 (Fermentacion Hipoxica),AT4G17260,0.7109,0.4105,3,Citosol,"R00703_c(L-lactate dehydrogenase, put); R01000_c(L-lactate dehydrogenase, put)"
